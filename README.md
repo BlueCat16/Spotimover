@@ -1,6 +1,6 @@
 # SpotiMover
 
-Move, copy, merge and clean up your Spotify playlists in bulk. Import YouTube playlists into your Spotify account.
+Move, copy, merge and clean up your Spotify playlists and Liked Songs in bulk. Import YouTube playlists into Spotify.
 
 Everything runs in your browser. No install. No server. No Spotify Client Secret.
 
@@ -14,7 +14,17 @@ https://bluecat16.github.io/Spotimover/
 
 ## What is SpotiMover?
 
-SpotiMover is a small web app for managing Spotify playlists in bulk. You sign in with Spotify, then you can copy, move, merge, rename and clean up playlists with a few clicks. It also imports YouTube playlists: SpotiMover reads the video titles from a YouTube playlist, matches them to songs on Spotify, lets you review the matches, and creates a new Spotify playlist.
+SpotiMover is a small web app for managing Spotify playlists in bulk. You sign in with Spotify, then you can copy, move, merge, rename and clean up playlists — and your Spotify Liked Songs — with a few clicks.
+
+It also imports YouTube playlists: SpotiMover reads the video titles from a YouTube playlist, matches them to songs on Spotify, lets you review the matches, and sends them to a new Spotify playlist, an existing Spotify playlist, or your Spotify Liked Songs.
+
+Apps used:
+
+| Direction | App |
+| --- | --- |
+| Manage lists | Spotify (playlists and Liked Songs) |
+| Import source | YouTube |
+| Import destination | Spotify (new playlist, existing playlist, or Liked Songs) |
 
 The app is static files (HTML, CSS and JavaScript) that run fully in the browser. It uses Spotify's PKCE login flow and the YouTube Data API v3.
 
@@ -22,23 +32,28 @@ The app is static files (HTML, CSS and JavaScript) that run fully in the browser
 
 ### Bulk playlist tools
 
+- **Liked Songs (Spotify)** — your Spotify Liked Songs appear at the top of the list with a ♥ badge. Use them as a source: merge them into a new playlist, copy them to a destination, or move songs out of Liked Songs. Use them as a destination: copy or move songs into Liked Songs, or import from YouTube into Liked Songs.
 - **Merge selected into new** — copy all songs from one or more selected playlists into a new playlist.
-- **Copy selected to destination** — copy songs from one or more selected playlists into an existing playlist.
-- **Move playlist to destination** — copy all songs to a destination playlist, then remove them from the source playlist.
-- **Remove duplicates** — find songs that appear more than once in a playlist and keep one copy of each.
+- **Copy selected to destination** — copy songs from one or more selected playlists into an existing playlist or Liked Songs.
+- **Move playlist to destination** — copy all songs to a destination playlist (or Liked Songs), then remove them from the source playlist (or Liked Songs).
+- **Remove duplicates** — find songs that appear more than once in a playlist and keep one copy of each. (Not for Liked Songs; Spotify does not keep duplicates there.)
 - **Rename** playlists you own.
 - **New playlist** — create an empty playlist (private by default, or public if you tick the option).
-- **Remove from library** — remove one or more playlists from your Spotify library (unfollow). Works in batches.
+- **Remove from library** — remove one or more playlists from your Spotify library (unfollow). Works in batches. (Not for Liked Songs.)
 - **Skip songs already in the destination** — optional duplicate check for copy, move and merge.
 - Search your playlists, select them with checkboxes, and see song counts, ownership and public/private state.
 
-### YouTube playlist import
+### YouTube playlist import (YouTube → Spotify)
 
 - Paste a YouTube playlist link (public or unlisted) and a free YouTube Data API key.
-- SpotiMover reads the video list and searches Spotify for each song.
+- SpotiMover reads the video list from YouTube and searches Spotify for each song.
 - Each video shows its Spotify match with a confidence label: **high**, **medium** or **low**.
 - Use **Change** on any row to search Spotify by hand and pick a different song.
-- Tick or untick rows, then **Create Spotify playlist** to make a new playlist (private by default) with the selected songs.
+- Tick or untick rows, then choose the **Destination (Spotify)**:
+  - **Create a new Spotify playlist** (default; private unless you tick "Make the new playlist public"),
+  - **an existing Spotify playlist** (duplicates already in it are skipped), or
+  - **your Spotify Liked Songs** (songs already liked are skipped).
+- Click **Create Spotify playlist**, **Add to selected Spotify playlist**, or **Save to Spotify Liked Songs**.
 
 ## How to use
 
@@ -56,13 +71,13 @@ No Client Secret is needed.
 
 1. Open the [live demo](https://bluecat16.github.io/Spotimover/).
 2. Paste your Client ID and click **Connect Spotify**.
-3. Choose a **Destination playlist** when an action needs one.
-4. Tick the playlists you want to work with.
+3. Choose a **Destination** (a Spotify playlist or Liked Songs) when an action needs one.
+4. Tick the playlists (or Liked Songs) you want to work with.
 5. Click an action button. SpotiMover shows progress and a result message.
 
-> **Move** removes the original songs from the source playlist after they are added to the destination. A confirmation dialog appears first.
+> **Move** removes the original songs from the source playlist (or from Liked Songs) after they are added to the destination. A confirmation dialog appears first.
 
-### 3. Import a YouTube playlist
+### 3. Import a YouTube playlist into Spotify
 
 You need a free YouTube Data API key (one time):
 
@@ -77,9 +92,9 @@ Then:
 
 1. Open the **Import from YouTube** tab.
 2. Paste your YouTube API key and the playlist link, for example `https://www.youtube.com/playlist?list=PL…`.
-3. Click **Load YouTube playlist**. SpotiMover reads the videos and matches them on Spotify. You can press **Stop matching** at any time.
+3. Click **Load YouTube playlist**. SpotiMover reads the videos from YouTube and matches them on Spotify. You can press **Stop matching** at any time.
 4. Check the matches. Use **Change** to search and pick another song, or untick rows you do not want.
-5. Click **Create Spotify playlist**.
+5. Choose the **Destination (Spotify)** and click the import button.
 
 ## How matching works
 
@@ -102,7 +117,8 @@ Not every YouTube video exists on Spotify (covers, live versions, unreleased son
 | `playlist-read-collaborative` | Read collaborative playlists. |
 | `playlist-modify-private` | Add and remove songs in private playlists. |
 | `playlist-modify-public` | Create playlists, add and remove songs in public playlists. |
-| `user-library-modify` | Remove playlists from your library. |
+| `user-library-read` | Read your Spotify Liked Songs. |
+| `user-library-modify` | Add and remove songs in Liked Songs, and remove playlists from your library. |
 | `user-follow-modify` | Remove playlists from your library. |
 
 Login uses OAuth 2.0 with PKCE (`S256`). The app checks the `state` value before it finishes login and refreshes your access token automatically.
@@ -123,9 +139,11 @@ SpotiMover uses the current Spotify Web API endpoints:
 
 - `GET /me/playlists`, `POST /me/playlists`, `PUT /playlists/{id}` (rename).
 - `GET /playlists/{id}/items`, `POST /playlists/{id}/items`, `DELETE /playlists/{id}/items`, `PUT /playlists/{id}/items` (replace items).
-- `DELETE /me/library` (remove playlists from the library).
+- `GET /me/tracks` (read Spotify Liked Songs, pages of 50).
+- `PUT /me/library` and `DELETE /me/library` — save or remove tracks (Liked Songs) and remove playlists from the library.
 - `GET /search?type=track&limit=10` (the current limit maximum is 10).
-- Adds and removes are batched by 100 songs; library removals are batched by 40 playlists.
+
+Batches: playlist songs are added/removed in groups of 100. Liked Songs and library changes are sent in groups of 40, the Spotify limit.
 
 YouTube:
 
@@ -137,7 +155,7 @@ YouTube:
 Spotimover/
 ├── index.html   # Page layout
 ├── style.css    # Styles
-├── app.js       # Auth, Spotify API, bulk tools, YouTube import, matching
+├── app.js       # Auth, Spotify API, bulk tools, Liked Songs, YouTube import, matching
 ├── README.md    # This file
 └── LICENSE      # MIT License
 ```
@@ -158,9 +176,10 @@ There is no build step and there are no dependencies.
 
 - Needs a Spotify account and your own Spotify Client ID.
 - Development Mode Spotify apps require the app owner to have Premium.
-- You can only read and change playlists you own or collaborate on. Followed playlists you do not own cannot be edited.
+- You can only read and change playlists you own or collaborate on. Followed playlists you do not own cannot be edited. Liked Songs are always available for your own account.
+- Liked Songs cannot be renamed, removed from the library, or cleaned of duplicates (Spotify keeps no duplicates there).
 - Only tracks are transferred. Local files, podcast episodes and unavailable songs are skipped.
-- **Move** removes songs from the source playlist after copying them.
+- **Move** removes songs from the source playlist (or Liked Songs) after copying them to the destination.
 - **Remove from library** removes playlists from your library (unfollow). Other users keep their own copies. You can recover removed playlists from your Spotify account page.
 - **Remove duplicates**: if the playlist has 100 tracks or fewer, the order is kept exactly. For larger playlists (or playlists with episodes), every copy of a repeated song is removed and one copy is added back at the end of the playlist.
 - YouTube import needs a public or unlisted YouTube playlist and a YouTube Data API key. Private playlists and YouTube's "Watch later" list do not work with an API key.

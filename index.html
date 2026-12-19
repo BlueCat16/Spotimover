@@ -32,8 +32,8 @@
         </h1>
 
         <p class="subtitle">
-            Bulk manage your Spotify playlists and import YouTube playlists
-            into your Spotify account — right in your browser.
+            Bulk manage your Spotify playlists and Liked Songs, and import
+            YouTube playlists into Spotify — right in your browser.
         </p>
 
         <div class="card">
@@ -86,7 +86,7 @@
 
                 <div class="form-row">
                     <div class="field">
-                        <label for="destinationSelect">Destination playlist</label>
+                        <label for="destinationSelect">Destination (Spotify playlist or Liked Songs)</label>
                         <select id="destinationSelect"></select>
                     </div>
                     <div class="field field-check">
@@ -141,11 +141,13 @@
         <div id="tab-import" class="tab-panel hidden">
 
             <div class="card">
-                <h2>Import a YouTube playlist into Spotify</h2>
+                <h2>Import from YouTube to Spotify</h2>
                 <p class="note">
+                    <strong>Source app:</strong> YouTube. <strong>Destination app:</strong> Spotify
+                    (a new playlist, one of your playlists, or your Spotify Liked Songs).<br>
                     SpotiMover reads the video titles from a public or unlisted
                     YouTube playlist, searches Spotify for each song, and shows
-                    you the matches. Review them, then create a Spotify playlist.
+                    you the matches. Review them, then send them to Spotify.
                 </p>
 
                 <div class="field">
@@ -196,7 +198,11 @@
                 </div>
                 <div id="importRows" class="yt-rows"></div>
                 <div class="import-footer">
-                    <label class="check">
+                    <div class="import-destination">
+                        <label for="importDestination">Destination (Spotify)</label>
+                        <select id="importDestination"></select>
+                    </div>
+                    <label class="check" id="importPublicLabel">
                         <input type="checkbox" id="importPublic">
                         Make the new playlist public
                     </label>

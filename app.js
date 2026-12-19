@@ -190,10 +190,12 @@
         "playlist-read-collaborative",
         "playlist-modify-private",
         "playlist-modify-public",
+        "user-library-read",
         "user-library-modify",
         "user-follow-modify"
     ].join(" ");
-    var LS_AUTH = "spotimover_auth_v2";
+    var LS_AUTH = "spotimover_auth_v3";
+    var LIKED_ID = "__liked__";
     var LS_CLIENT = "spotimover_client_id";
     var LS_YT = "spotimover_youtube_key";
     var PKCE_VERIFIER = "spotimover_pkce_verifier";
@@ -560,7 +562,33 @@
         return 0;
     }
 
+    async function getLikedEntries() {
+        var entries = [];
+        var offset = 0;
+        var limit = 50;
+        while (offset < 50000) {
+            var data = await spotify("/me/tracks?limit=" + limit + "&offset=" + offset);
+            var items = data.items || [];
+            for (var i = 0; i < items.length; i++) entries.push(items[i]);
+            offset += items.length;
+            if (items.length < limit) break;
+            if (typeof data.total === "number" && offset >= data.total) break;
+        }
+        return entries;
+    }
+
+    async function loadLikedCount() {
+        try {
+            var data = await spotify("/me/tracks?limit=1");
+            return typeof data.total === "number" ? data.total : (data.items || []).length;
+        } catch (error) {
+            console.warn("Could not load Liked Songs:", error);
+            return null;
+        }
+    }
+
     async function getPlaylistEntries(playlistId) {
+        if (playlistId === LIKED_ID) return getLikedEntries();
         var entries = [];
         var offset = 0;
         var limit = 50;
@@ -585,6 +613,16 @@
     }
 
     async function addUris(playlistId, uris, onProgress) {
+        if (playlistId === LIKED_ID) {
+            var likedBatches = chunk(uris, 40);
+            var likedDone = 0;
+            for (var k = 0; k < likedBatches.length; k++) {
+                await spotify("/me/library?uris=" + encodeURIComponent(likedBatches[k].join(",")), { method: "PUT" });
+                likedDone += likedBatches[k].length;
+                if (onProgress) onProgress(likedDone, uris.length);
+            }
+            return;
+        }
         var batches = chunk(uris, 100);
         var done = 0;
         for (var i = 0; i < batches.length; i++) {
@@ -598,6 +636,16 @@
     }
 
     async function removeUris(playlistId, uris, onProgress) {
+        if (playlistId === LIKED_ID) {
+            var likedBatches = chunk(uris, 40);
+            var likedDone = 0;
+            for (var k = 0; k < likedBatches.length; k++) {
+                await spotify("/me/library?uris=" + encodeURIComponent(likedBatches[k].join(",")), { method: "DELETE" });
+                likedDone += likedBatches[k].length;
+                if (onProgress) onProgress(likedDone, uris.length);
+            }
+            return;
+        }
         var batches = chunk(uris, 100);
         var done = 0;
         for (var i = 0; i < batches.length; i++) {
@@ -703,14 +751,20 @@
             var owned = !!(me && p.owner && p.owner.id === me.id);
             var count = playlistTrackCount(p);
             var meta = [count + (count === 1 ? " song" : " songs")];
-            if (p.owner && !owned) meta.push("by " + (p.owner.display_name || p.owner.id));
-            if (p.collaborative) meta.push("Collaborative");
-            if (typeof p.public === "boolean") meta.push(p.public ? "Public" : "Private");
+            if (p.liked) {
+                meta.push("Spotify library");
+            } else {
+                if (p.owner && !owned) meta.push("by " + (p.owner.display_name || p.owner.id));
+                if (p.collaborative) meta.push("Collaborative");
+                if (typeof p.public === "boolean") meta.push(p.public ? "Public" : "Private");
+            }
 
             var images = p.images || [];
-            var cover = images.length
-                ? h("img", { class: "pl-cover", src: images[images.length - 1].url, alt: "", loading: "lazy" })
-                : h("div", { class: "pl-cover pl-cover-placeholder", text: "♪" });
+            var cover = p.liked
+                ? h("div", { class: "pl-cover pl-cover-placeholder pl-cover-liked", text: "♥" })
+                : (images.length
+                    ? h("img", { class: "pl-cover", src: images[images.length - 1].url, alt: "", loading: "lazy" })
+                    : h("div", { class: "pl-cover pl-cover-placeholder", text: "♪" }));
 
             var checkbox = h("input", {
                 type: "checkbox",
@@ -730,9 +784,11 @@
                     h("div", { class: "pl-meta", text: meta.join(" · ") })
                 ),
                 h("div", { class: "pl-badges" },
-                    owned
-                        ? h("span", { class: "badge badge-owner", text: "Owner" })
-                        : h("span", { class: "badge badge-followed", text: "Followed" }),
+                    p.liked
+                        ? h("span", { class: "badge badge-liked", text: "♥ Liked" })
+                        : (owned
+                            ? h("span", { class: "badge badge-owner", text: "Owner" })
+                            : h("span", { class: "badge badge-followed", text: "Followed" })),
                     p.collaborative ? h("span", { class: "badge badge-manual", text: "Collab" }) : null
                 )
             );
@@ -741,20 +797,31 @@
         });
     }
 
-    function renderDestinationOptions() {
-        var select = $("destinationSelect");
+    function optionLabel(p) {
+        return (p.liked ? "♥ " : "") + (p.name || "(untitled)") + " (" + playlistTrackCount(p) + ")" + (p.liked ? " · Spotify" : "");
+    }
+
+    function fillPlaylistSelect(select, includeNew) {
+        if (!select) return;
         var previous = select.value;
         select.textContent = "";
+        if (includeNew) select.append(h("option", { value: "__new__", text: "Create a new Spotify playlist" }));
         if (!playlists.length) {
-            select.append(h("option", { value: "", text: "No playlists" }));
+            if (!includeNew) select.append(h("option", { value: "", text: "No playlists" }));
             return;
         }
         playlists.forEach(function (p) {
-            select.append(h("option", { value: p.id, text: (p.name || "(untitled)") + " (" + playlistTrackCount(p) + ")" }));
+            select.append(h("option", { value: p.id, text: optionLabel(p) }));
         });
-        if (previous && playlists.some(function (p) { return p.id === previous; })) {
-            select.value = previous;
-        }
+        var keep = previous && ((includeNew && previous === "__new__") || playlists.some(function (p) { return p.id === previous; }));
+        if (keep) select.value = previous;
+        else if (includeNew) select.value = "__new__";
+    }
+
+    function renderDestinationOptions() {
+        fillPlaylistSelect($("destinationSelect"), false);
+        fillPlaylistSelect($("importDestination"), true);
+        updateImportDestinationUI();
     }
 
     function updateActionButtons() {
@@ -772,17 +839,31 @@
         $("moveBtn").disabled = busy || sel.length !== 1 || !destVal || destVal === sel[0];
         $("renameBtn").disabled = busy || !owned;
         $("dedupeBtn").disabled = busy || !editable;
-        $("deleteBtn").disabled = busy || sel.length < 1;
+        var removable = sel.filter(function (id) { return id !== LIKED_ID; });
+        $("deleteBtn").disabled = busy || removable.length < 1;
 
         $("mergeBtn").title = "Select one or more playlists.";
         $("copyBtn").title = "Select one or more playlists and choose a destination playlist that is not selected.";
         $("moveBtn").title = "Select exactly one playlist and choose a different destination playlist.";
-        $("renameBtn").title = single && !owned ? "Only the playlist owner can rename it." : "Select exactly one playlist you own.";
-        $("dedupeBtn").title = single && !editable ? "You need edit access to this playlist." : "Select exactly one playlist.";
+        $("renameBtn").title = single && single.liked ? "Liked Songs cannot be renamed." : (single && !owned ? "Only the playlist owner can rename it." : "Select exactly one playlist you own.");
+        $("dedupeBtn").title = single && single.liked ? "Liked Songs cannot have duplicate songs." : (single && !editable ? "You need edit access to this playlist." : "Select exactly one playlist.");
     }
 
     async function refreshPlaylists() {
-        playlists = await loadMyPlaylists();
+        var loaded = await Promise.all([loadMyPlaylists(), loadLikedCount()]);
+        playlists = loaded[0].slice();
+        if (loaded[1] !== null) {
+            playlists.unshift({
+                id: LIKED_ID,
+                name: "Liked Songs",
+                liked: true,
+                owner: { id: "spotify", display_name: "Spotify" },
+                "public": false,
+                collaborative: false,
+                images: [],
+                items: { total: loaded[1] }
+            });
+        }
         Object.keys(selected).forEach(function (id) {
             if (!playlists.some(function (p) { return p.id === id; })) delete selected[id];
         });
@@ -934,7 +1015,9 @@
 
             var srcName = playlistName(srcId);
             var destName = playlistName(destId);
-            if (!confirm('Move all songs from "' + srcName + '" to "' + destName + '"?\n\nSongs are added to the destination, then removed from the source playlist.')) {
+            var destPhrase = destId === LIKED_ID ? "saved to your Spotify Liked Songs" : 'added to "' + destName + '"';
+            var srcPhrase = srcId === LIKED_ID ? "removed from your Spotify Liked Songs" : 'removed from "' + srcName + '"';
+            if (!confirm('Move all songs from "' + srcName + '" to "' + destName + '"?\n\nSongs are ' + destPhrase + ', then ' + srcPhrase + '.')) {
                 setActionStatus("Cancelled.");
                 return;
             }
@@ -1048,8 +1131,8 @@
 
     function actionRemoveFromLibrary() {
         return runAction("Removing from library…", async function () {
-            var ids = Object.keys(selected);
-            if (!ids.length) return;
+            var ids = Object.keys(selected).filter(function (id) { return id !== LIKED_ID; });
+            if (!ids.length) { setActionStatus("Liked Songs cannot be removed from your library."); return; }
             var names = ids.map(function (id) { return playlistName(id); });
             var preview = names.slice(0, 10).join("\n") + (names.length > 10 ? "\n…and " + (names.length - 10) + " more" : "");
             if (!confirm("Remove " + ids.length + " playlist(s) from your Spotify library?\n\n" + preview + "\n\nOwned playlists are removed from your library. Other users keep their own copies. You can recover removed playlists from your Spotify account page.")) {
@@ -1124,6 +1207,21 @@
         var stopBtn = $("stopMatchBtn");
         stopBtn.classList.toggle("hidden", !(importState.matching && !importState.cancel));
         stopBtn.textContent = importState.cancel ? "Stopping…" : "Stop matching";
+        updateImportDestinationUI();
+    }
+
+    function updateImportDestinationUI() {
+        var sel = $("importDestination");
+        if (!sel) return;
+        var value = sel.value;
+        var label = $("importPublicLabel");
+        if (label) label.classList.toggle("hidden", value !== "__new__");
+        var btn = $("createImportBtn");
+        if (btn) {
+            btn.textContent = value === "__new__"
+                ? "Create Spotify playlist"
+                : (value === LIKED_ID ? "Save to Spotify Liked Songs" : "Add to selected Spotify playlist");
+        }
     }
 
     function renderImport() {
@@ -1486,28 +1584,68 @@
         if (importState.creating) return;
 
         var picked = importState.rows.filter(function (r) { return r.include && r.match && r.match.uri; });
-        var uris = uniqueInOrder(picked.map(function (r) { return r.match.uri; }));
+        var originalUnique = uniqueInOrder(picked.map(function (r) { return r.match.uri; }));
+        var uris = originalUnique.slice();
         if (!uris.length) { setYtStatus("No songs are selected for import. Match some songs first.", true); return; }
 
-        var defaultName = (importState.title || "YouTube import").slice(0, 100);
-        var name = prompt("Name for the new Spotify playlist:", defaultName);
-        if (name === null) { setYtStatus("Cancelled."); return; }
-        var clean = name.trim() || defaultName;
+        var destSelect = $("importDestination");
+        var destValue = (destSelect && destSelect.value) || "__new__";
+        var intoNew = destValue === "__new__";
+        var targetId = destValue;
+        var targetLabel = "";
+
+        if (intoNew) {
+            var defaultName = (importState.title || "YouTube import").slice(0, 100);
+            var name = prompt("Name for the new Spotify playlist:", defaultName);
+            if (name === null) { setYtStatus("Cancelled."); return; }
+            targetLabel = name.trim() || defaultName;
+        } else if (destValue === LIKED_ID) {
+            targetLabel = "your Spotify Liked Songs";
+        } else {
+            targetLabel = '"' + playlistName(destValue) + '" (Spotify)';
+        }
 
         importState.creating = true;
         updateImportSummary();
         setYtProgress(0);
 
         try {
-            setYtStatus('Creating playlist "' + clean + '"…');
-            var created = await createPlaylist(clean, $("importPublic").checked);
-            await addUris(created.id, uris, function (done, total) {
+            var alreadyThere = 0;
+            if (!intoNew) {
+                setYtStatus("Reading the destination in Spotify…");
+                var existing = {};
+                trackUrisFromEntries(await getPlaylistEntries(targetId)).forEach(function (u) { existing[u] = 1; });
+                uris = uris.filter(function (u) {
+                    if (existing[u]) { alreadyThere++; return false; }
+                    return true;
+                });
+                if (!uris.length) {
+                    setYtStatus("All selected songs are already in " + targetLabel + ". Nothing to add.");
+                    importState.creating = false;
+                    updateImportSummary();
+                    return;
+                }
+            }
+
+            if (intoNew) {
+                setYtStatus('Creating Spotify playlist "' + targetLabel + '"…');
+                var created = await createPlaylist(targetLabel, $("importPublic").checked);
+                targetId = created.id;
+            } else {
+                setYtStatus("Adding songs from YouTube to " + targetLabel + "…");
+            }
+
+            await addUris(targetId, uris, function (done, total) {
                 setYtProgress(done / total);
                 setYtStatus("Adding songs: " + done + " / " + total);
             });
 
-            var skipped = picked.length - uris.length;
-            setYtStatus("Imported " + songLabel(uris.length) + ' into "' + clean + '"' + (skipped ? " (" + skipped + " duplicate picks skipped)" : "") + ".");
+            var notes = [];
+            var skippedPicks = picked.length - originalUnique.length;
+            if (skippedPicks) notes.push(skippedPicks + " duplicate picks skipped");
+            if (alreadyThere) notes.push(alreadyThere + " already in the destination");
+
+            setYtStatus("Imported " + songLabel(uris.length) + " from YouTube into " + targetLabel + (notes.length ? " (" + notes.join(", ") + ")" : "") + ".");
             setYtProgress(1);
 
             try {
@@ -1562,6 +1700,7 @@
             updateImportSummary();
         });
         $("createImportBtn").addEventListener("click", createPlaylistFromImport);
+        $("importDestination").addEventListener("change", updateImportDestinationUI);
     }
 
     async function enterApp() {
