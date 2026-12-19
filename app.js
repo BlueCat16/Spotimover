@@ -80,16 +80,38 @@
             var norm = tokenize(a).join(" ");
             return norm.length >= 3 && srcText.indexOf(" " + norm + " ") !== -1;
         });
-        if (artistHit) score += 8;
+        if (artistHit) score += 5;
+
+        // A different version (remix, cover, live, slowed, ...) is a weaker match
+        // unless the source title asks for that version too.
+        var VERSION_WORDS = { remix: 1, remixed: 1, slowed: 1, reverb: 1, sped: 1, nightcore: 1, cover: 1, karaoke: 1, instrumental: 1, live: 1, acoustic: 1, mashup: 1, "8d": 1, concert: 1, unplugged: 1, demo: 1, extended: 1 };
+        var versionMismatch = false;
+        Object.keys(nameSet).forEach(function (t) {
+            if (VERSION_WORDS[t] && !srcSet[t]) versionMismatch = true;
+        });
+        if (versionMismatch) score -= 15;
 
         return Math.max(0, Math.min(100, Math.round(score * 10) / 10));
     }
 
+    var ACCEPT_SCORE = 60;
+
     function matchConfidence(score) {
-        if (score >= 80) return "high";
-        if (score >= 58) return "medium";
+        if (score >= 82) return "high";
+        if (score >= 60) return "medium";
         if (score > 0) return "low";
         return "none";
+    }
+
+    /** Second search query to try when the first match is weak: the part after "Artist - ". */
+    function fallbackQuery(title) {
+        var cleaned = cleanTitle(title);
+        var parts = cleaned.split(/\s+[-\u2013\u2014]\s+/);
+        if (parts.length > 1) {
+            var tail = parts[parts.length - 1].trim();
+            if (tail && tail !== cleaned && tail.length >= 3) return tail;
+        }
+        return null;
     }
 
     /** Pick the best Spotify track for a YouTube title. */
@@ -166,6 +188,8 @@
         scoreCandidate: scoreCandidate,
         matchConfidence: matchConfidence,
         bestMatch: bestMatch,
+        ACCEPT_SCORE: ACCEPT_SCORE,
+        fallbackQuery: fallbackQuery,
         parseYouTubePlaylistId: parseYouTubePlaylistId,
         extractTrackUri: extractTrackUri,
         chunk: chunk,
@@ -196,6 +220,9 @@
     ].join(" ");
     var LS_AUTH = "spotimover_auth_v3";
     var LIKED_ID = "__liked__";
+    var LS_GOOGLE_CLIENT = "spotimover_google_client_id";
+    var SS_GOOGLE_AUTH = "spotimover_google_auth";
+    var YT_SCOPE = "https://www.googleapis.com/auth/youtube";
     var LS_CLIENT = "spotimover_client_id";
     var LS_YT = "spotimover_youtube_key";
     var PKCE_VERIFIER = "spotimover_pkce_verifier";
@@ -215,7 +242,18 @@
         title: "",
         matching: false,
         cancel: false,
-        creating: false
+        creating: false,
+        lastResult: ""
+    };
+    var exportState = {
+        rows: [],
+        playlistName: "",
+        matching: false,
+        cancel: false,
+        creating: false,
+        googleToken: null,
+        googleExpiresAt: 0,
+        ytResult: null
     };
 
     /* ============================================================
@@ -711,6 +749,7 @@
         });
         $("tab-playlists").classList.toggle("hidden", name !== "playlists");
         $("tab-import").classList.toggle("hidden", name !== "import");
+        $("tab-export").classList.toggle("hidden", name !== "export");
     }
 
     function logout() {
@@ -719,12 +758,26 @@
         playlists = [];
         selected = {};
         busy = false;
-        importState = { rows: [], title: "", matching: false, cancel: false, creating: false };
+        importState = { rows: [], title: "", matching: false, cancel: false, creating: false, lastResult: "" };
+        exportState.rows = [];
+        exportState.playlistName = "";
+        exportState.matching = false;
+        exportState.cancel = false;
+        exportState.creating = false;
+        exportState.ytResult = null;
         $("importRows").textContent = "";
         $("importResultsCard").classList.add("hidden");
+        $("importReport").textContent = "";
+        $("importReport").classList.add("hidden");
         $("ytUrlInput").value = "";
         setYtProgress(null);
         setYtStatus("Paste your API key and a YouTube playlist link to begin.");
+        $("exportRows").textContent = "";
+        $("exportResultsCard").classList.add("hidden");
+        $("exportReport").textContent = "";
+        $("exportReport").classList.add("hidden");
+        setExportProgress(null);
+        setExportStatus("Connect YouTube, choose a Spotify playlist, then load its songs.");
         showLogin();
         loginMessage("You are logged out. Connect Spotify to continue.");
     }
@@ -821,6 +874,7 @@
     function renderDestinationOptions() {
         fillPlaylistSelect($("destinationSelect"), false);
         fillPlaylistSelect($("importDestination"), true);
+        fillPlaylistSelect($("exportSource"), false);
         updateImportDestinationUI();
     }
 
@@ -1208,6 +1262,7 @@
         stopBtn.classList.toggle("hidden", !(importState.matching && !importState.cancel));
         stopBtn.textContent = importState.cancel ? "Stopping…" : "Stop matching";
         updateImportDestinationUI();
+        renderImportReport();
     }
 
     function updateImportDestinationUI() {
@@ -1222,6 +1277,86 @@
                 ? "Create Spotify playlist"
                 : (value === LIKED_ID ? "Save to Spotify Liked Songs" : "Add to selected Spotify playlist");
         }
+    }
+
+    function downloadText(filename, text) {
+        try {
+            var blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+            var url = URL.createObjectURL(blob);
+            var a = document.createElement("a");
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+        } catch (error) {
+            console.error(error);
+            toast("Could not download the report: " + error.message, true);
+        }
+    }
+
+    function buildReport(title, items, lines, filename, mode) {
+        var box = h("div", { class: "report-box" });
+        box.append(h("div", { class: "report-head" },
+            h("strong", { text: title }),
+            h("button", {
+                class: "small ghost",
+                type: "button",
+                onclick: function () {
+                    var parts = ["SpotiMover report", "Mode: " + mode, "Date: " + new Date().toLocaleString()];
+                    lines.forEach(function (l) { parts.push(l); });
+                    parts.push("");
+                    parts.push(title + ":");
+                    if (!items.length) parts.push("- none");
+                    items.forEach(function (it) { parts.push("- " + it.name + " — " + it.reason); });
+                    downloadText(filename, parts.join("\n") + "\n");
+                }
+            }, "Download report")
+        ));
+        if (lines && lines.length) {
+            var info = h("div", { class: "report-extra" });
+            lines.forEach(function (l) { info.append(h("div", { text: l })); });
+            box.append(info);
+        }
+        if (items.length) {
+            var ul = h("ul", { class: "report-list" });
+            items.forEach(function (it) { ul.append(h("li", {}, h("strong", { text: it.name }), " — ", it.reason)); });
+            box.append(ul);
+        } else {
+            box.append(h("div", { class: "muted small-text", text: "All songs are matched and selected." }));
+        }
+        return box;
+    }
+
+    function renderImportReport() {
+        var box = $("importReport");
+        if (!box) return;
+        box.textContent = "";
+        if (!importState.rows.length) { box.classList.add("hidden"); return; }
+        box.classList.remove("hidden");
+        var issues = [];
+        importState.rows.forEach(function (row) {
+            if (row.match && row.include) return;
+            var name = row.ytTitle || "(no title)";
+            var reason;
+            if (row.match && !row.include) reason = "Not selected (match: " + row.match.name + " — " + row.match.artists + ")";
+            else if (row.status === "weak" && row.suggestion) reason = "No good match. Best guess: " + row.suggestion.name + " — " + row.suggestion.artists + " (low confidence " + Math.round(row.suggestion.score) + "/100, not selected)";
+            else if (row.status === "error") reason = "Search failed: " + (row.error || "unknown error");
+            else if (row.status === "matching" || row.status === "pending") reason = "Still matching";
+            else reason = "No match found on Spotify";
+            issues.push({ name: name, reason: reason });
+        });
+        var matched = importState.rows.filter(function (r) { return r.match; }).length;
+        var lines = [
+            "Mode: YouTube to Spotify",
+            "YouTube playlist: " + (importState.title || "(unnamed)"),
+            "Videos in YouTube playlist: " + importState.rows.length,
+            "Matched: " + matched,
+            "Selected for Spotify: " + importState.rows.filter(function (r) { return r.match && r.include; }).length
+        ];
+        if (importState.lastResult) lines.push(importState.lastResult);
+        box.append(buildReport("Not included (" + issues.length + ")", issues, lines, "spotimover-youtube-to-spotify-report.txt", "YouTube to Spotify"));
     }
 
     function renderImport() {
@@ -1267,6 +1402,8 @@
         row.editing = false;
         row.manualResults = null;
         row.manualError = "";
+        row.suggestion = null;
+        importState.lastResult = "";
         rerenderRow(row);
         updateImportSummary();
     }
@@ -1374,6 +1511,17 @@
                 ),
                 badge
             ));
+        } else if (row.status === "weak" && row.suggestion) {
+            right.push(h("div", { class: "match weak" },
+                h("div", { class: "match-main" },
+                    h("div", { class: "cover-sm cover-placeholder", text: "?" }),
+                    h("div", { class: "match-info" },
+                        h("div", { class: "match-name", text: row.suggestion.name }),
+                        h("div", { class: "match-artists", text: row.suggestion.artists + " · low confidence " + Math.round(row.suggestion.score) + "/100" })
+                    )
+                ),
+                h("span", { class: "badge badge-low", text: "weak guess" })
+            ));
         } else if (row.status === "matching") {
             right.push(h("div", { class: "muted small-text", text: "Matching on Spotify…" }));
         } else if (row.status === "pending") {
@@ -1381,15 +1529,23 @@
         } else if (row.status === "error") {
             right.push(h("div", { class: "error-text small-text", text: "Error: " + (row.error || "unknown error") }));
         } else if (row.status === "nomatch") {
-            right.push(h("div", { class: "warn-text small-text", text: "No match found" }));
+            right.push(h("div", { class: "warn-text small-text", text: "No match found on Spotify" }));
         }
 
+        var weakGuess = !row.match && row.status === "weak" && !!row.suggestion;
         var includeCb = h("input", {
             type: "checkbox",
-            checked: !!(row.include && row.match),
-            disabled: !row.match,
+            checked: !!(row.include && (row.match || weakGuess)),
+            disabled: !(row.match || weakGuess),
             onchange: function (e) {
+                if (e.target.checked && !row.match && row.suggestion) {
+                    row.match = row.suggestion;
+                    row.match.confidence = "low";
+                    row.status = "matched";
+                }
                 row.include = e.target.checked;
+                importState.lastResult = "";
+                rerenderRow(row);
                 updateImportSummary();
             }
         });
@@ -1449,15 +1605,46 @@
 
             try {
                 var tracks = await searchTracks(cleanTitle(row.ytTitle));
+                var best = bestMatch(row.ytTitle, tracks);
+
+                // If the first search is weak, try a second search with the song part only.
+                if (!best || best.score < ACCEPT_SCORE) {
+                    var alt = fallbackQuery(row.ytTitle);
+                    if (alt) {
+                        try {
+                            var extra = await searchTracks(alt);
+                            var merged = tracks.slice();
+                            extra.forEach(function (t) {
+                                if (!merged.some(function (x) { return x.uri === t.uri; })) merged.push(t);
+                            });
+                            var bestAlt = bestMatch(row.ytTitle, merged);
+                            if (bestAlt && (!best || bestAlt.score > best.score)) {
+                                best = bestAlt;
+                                tracks = merged;
+                            }
+                        } catch (fallbackError) {
+                            console.warn("Fallback search failed:", fallbackError);
+                        }
+                    }
+                }
+
                 row.results = tracks;
                 if (!row.userPicked) {
-                    var best = bestMatch(row.ytTitle, tracks);
-                    if (best) {
+                    if (best && best.score >= ACCEPT_SCORE) {
                         row.match = toMatch(best.track, best.score);
+                        row.suggestion = null;
                         row.status = "matched";
                         row.include = true;
+                    } else if (best) {
+                        row.match = null;
+                        row.suggestion = toMatch(best.track, best.score);
+                        row.status = "weak";
+                        row.include = false;
                     } else {
+                        row.match = null;
+                        row.suggestion = null;
                         row.status = "nomatch";
+                        row.include = false;
                     }
                 }
             } catch (error) {
@@ -1479,8 +1666,9 @@
 
         importState.matching = false;
         var matchedCount = rows.filter(function (r) { return !!r.match; }).length;
+        var weakCount = rows.filter(function (r) { return r.status === "weak"; }).length;
         setYtProgress(matchedCount / Math.max(1, total));
-        setYtStatus((importState.cancel ? "Matching stopped. " : "Ready. ") + matchedCount + " of " + total + " videos matched to Spotify songs. Review the list, then create the playlist.");
+        setYtStatus((importState.cancel ? "Matching stopped. " : "Ready. ") + matchedCount + " of " + total + " videos matched to Spotify songs" + (weakCount ? " · " + weakCount + " weak guess(es) not selected" : "") + ". Review the list and the report below, then send the songs to Spotify.");
         updateImportSummary();
     }
 
@@ -1501,6 +1689,7 @@
 
         importState.rows = [];
         importState.title = "";
+        importState.lastResult = "";
         rowSeq = 0;
         renderImport();
         setYtProgress(null);
@@ -1545,6 +1734,7 @@
                         channel: snippet.videoOwnerChannelTitle || snippet.channelTitle || "",
                         match: null,
                         results: null,
+                        suggestion: null,
                         query: "",
                         status: "pending",
                         error: "",
@@ -1645,7 +1835,9 @@
             if (skippedPicks) notes.push(skippedPicks + " duplicate picks skipped");
             if (alreadyThere) notes.push(alreadyThere + " already in the destination");
 
-            setYtStatus("Imported " + songLabel(uris.length) + " from YouTube into " + targetLabel + (notes.length ? " (" + notes.join(", ") + ")" : "") + ".");
+            var importResultText = "Imported " + songLabel(uris.length) + " from YouTube into " + targetLabel + (notes.length ? " (" + notes.join(", ") + ")" : "") + ".";
+            importState.lastResult = importResultText;
+            setYtStatus(importResultText);
             setYtProgress(1);
 
             try {
@@ -1660,6 +1852,671 @@
 
         importState.creating = false;
         updateImportSummary();
+    }
+
+    /* ============================================================
+       EXPORT: SPOTIFY TO YOUTUBE
+    ============================================================ */
+
+    function setExportStatus(message, isError) {
+        var el = $("exportStatus");
+        if (!el) return;
+        el.textContent = message;
+        el.classList.toggle("error-text", !!isError);
+    }
+
+    function setExportProgress(fraction) {
+        var wrap = $("exportProgressWrap");
+        var bar = $("exportProgress");
+        if (!wrap || !bar) return;
+        if (fraction === null || fraction === undefined) {
+            wrap.classList.add("hidden");
+            bar.style.width = "0%";
+            return;
+        }
+        wrap.classList.remove("hidden");
+        bar.style.width = Math.round(Math.max(0, Math.min(1, fraction)) * 100) + "%";
+    }
+
+    function readGoogleAuth() {
+        try {
+            var raw = sessionStorage.getItem(SS_GOOGLE_AUTH);
+            if (!raw) return null;
+            var data = JSON.parse(raw);
+            if (!data || typeof data.accessToken !== "string") return null;
+            return data;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function googleTokenValid() {
+        return !!(exportState.googleToken && Date.now() < exportState.googleExpiresAt - 30000);
+    }
+
+    function updateGoogleAuthUI() {
+        var label = $("ytAuthState");
+        var btn = $("ytConnectBtn");
+        if (!label || !btn) return;
+        if (googleTokenValid()) {
+            label.textContent = "Connected to YouTube.";
+            label.classList.remove("warn-text");
+            btn.textContent = "Reconnect YouTube";
+        } else {
+            label.textContent = "Not connected.";
+            label.classList.add("warn-text");
+            btn.textContent = "Connect YouTube";
+        }
+    }
+
+    function loadGisScript() {
+        return new Promise(function (resolve, reject) {
+            if (window.google && window.google.accounts && window.google.accounts.oauth2) { resolve(); return; }
+            var existing = document.querySelector("script[data-gsi]");
+            if (existing) {
+                existing.addEventListener("load", function () { resolve(); });
+                existing.addEventListener("error", function () { reject(new Error("Could not load Google sign-in. Check your internet connection.")); });
+                return;
+            }
+            var s = document.createElement("script");
+            s.src = "https://accounts.google.com/gsi/client";
+            s.async = true;
+            s.defer = true;
+            s.setAttribute("data-gsi", "1");
+            s.onload = function () { resolve(); };
+            s.onerror = function () { reject(new Error("Could not load Google sign-in. Check your internet connection.")); };
+            document.head.appendChild(s);
+        });
+    }
+
+    async function connectGoogle() {
+        var clientId = $("googleClientId").value.trim();
+        if (!clientId) { setExportStatus("Paste your Google OAuth Client ID first.", true); return; }
+        try { localStorage.setItem(LS_GOOGLE_CLIENT, clientId); } catch (e) { /* ignore */ }
+
+        try {
+            await loadGisScript();
+            var oauth2 = window.google && window.google.accounts && window.google.accounts.oauth2;
+            if (!oauth2) throw new Error("Google sign-in did not load.");
+            setExportStatus("Opening Google sign-in…");
+            var tokenClient = oauth2.initTokenClient({
+                client_id: clientId,
+                scope: YT_SCOPE,
+                callback: function (response) {
+                    if (response && response.access_token) {
+                        exportState.googleToken = response.access_token;
+                        exportState.googleExpiresAt = Date.now() + (Number(response.expires_in) || 3600) * 1000;
+                        try {
+                            sessionStorage.setItem(SS_GOOGLE_AUTH, JSON.stringify({ accessToken: exportState.googleToken, expiresAt: exportState.googleExpiresAt }));
+                        } catch (e) { /* ignore */ }
+                        updateGoogleAuthUI();
+                        setExportStatus("Connected to YouTube. Choose a Spotify playlist and click Load Spotify playlist.");
+                    } else {
+                        var msg = (response && (response.error_description || response.error)) || "Google sign-in was cancelled or refused.";
+                        setExportStatus("YouTube connection failed: " + msg, true);
+                    }
+                },
+                error_callback: function (err) {
+                    setExportStatus("Google sign-in failed: " + ((err && err.message) || "popup blocked or closed."), true);
+                }
+            });
+            tokenClient.requestAccessToken();
+        } catch (error) {
+            console.error(error);
+            setExportStatus("Error: " + error.message, true);
+        }
+    }
+
+    async function ytAuthFetch(path, params, options) {
+        options = options || {};
+        if (!googleTokenValid()) throw new Error("Connect YouTube first. The Google sign-in has expired or was not done.");
+        var url = new URL(YT_BASE + path);
+        Object.keys(params || {}).forEach(function (k) {
+            if (params[k] !== undefined && params[k] !== null && params[k] !== "") url.searchParams.set(k, params[k]);
+        });
+        var headers = { Authorization: "Bearer " + exportState.googleToken };
+        if (options.body) headers["Content-Type"] = "application/json";
+        var response = await fetch(url.toString(), {
+            method: options.method || "GET",
+            headers: headers,
+            body: options.body ? JSON.stringify(options.body) : undefined
+        });
+        var data = {};
+        try { data = await response.json(); } catch (e) { data = {}; }
+        if (!response.ok) {
+            var reason = (data.error && data.error.errors && data.error.errors[0] && data.error.errors[0].reason) || "";
+            var msg = (data.error && data.error.message) || ("YouTube request failed (" + response.status + ")");
+            if (response.status === 401) msg = "Google sign-in expired. Click Reconnect YouTube.";
+            if (reason === "quotaExceeded" || reason === "dailyLimitExceeded") msg = "YouTube API daily quota is used up. Try again tomorrow or use another Google Cloud project.";
+            if (reason === "youtubeSignupRequired") msg = "This Google account has no YouTube channel. Create a YouTube channel first.";
+            if (reason === "insufficientPermissions") msg = msg + " Check that YouTube Data API v3 is enabled and the account has permission.";
+            var err = new Error(msg);
+            err.status = response.status;
+            err.reason = reason;
+            throw err;
+        }
+        return data;
+    }
+
+    function updateExportSummary() {
+        var rows = exportState.rows;
+        var total = rows.length;
+        var matched = rows.filter(function (r) { return !!r.match; }).length;
+        var selected = rows.filter(function (r) { return r.include && r.match; }).length;
+        $("exportSummary").textContent = total ? matched + " of " + total + " matched · " + selected + " selected for YouTube" : "";
+
+        var canCreate = !exportState.matching && !exportState.creating && googleTokenValid() && rows.some(function (r) { return r.include && r.match; });
+        $("exportCreateBtn").disabled = !canCreate;
+        $("loadExportBtn").disabled = exportState.matching || exportState.creating;
+        var stopBtn = $("stopExportMatchBtn");
+        stopBtn.classList.toggle("hidden", !(exportState.matching && !exportState.cancel));
+        stopBtn.textContent = exportState.cancel ? "Stopping…" : "Stop matching";
+        renderExportReport();
+    }
+
+    function updateExportButtons() {
+        updateExportSummary();
+    }
+
+    function renderExport() {
+        var rowsEl = $("exportRows");
+        rowsEl.textContent = "";
+        var card = $("exportResultsCard");
+        if (!exportState.rows.length) {
+            card.classList.add("hidden");
+            updateExportSummary();
+            return;
+        }
+        card.classList.remove("hidden");
+        $("exportTitle").textContent = "YouTube matches for “" + (exportState.playlistName || "Spotify playlist") + "”";
+        exportState.rows.forEach(function (row) { rowsEl.append(buildExportRow(row)); });
+        updateExportSummary();
+    }
+
+    function rerenderExportRow(row) {
+        var container = $("exportRows");
+        var old = container.querySelector('[data-row-id="' + row.id + '"]');
+        if (!old) return;
+        var fresh = buildExportRow(row);
+        old.replaceWith(fresh);
+        if (row.focusEdit) {
+            row.focusEdit = false;
+            var input = fresh.querySelector(".edit-input");
+            if (input) input.focus();
+        }
+    }
+
+    function chooseManualExport(row, video) {
+        row.match = {
+            videoId: video.videoId,
+            title: video.title || "Untitled video",
+            channel: video.channel || "YouTube",
+            url: "https://www.youtube.com/watch?v=" + encodeURIComponent(video.videoId),
+            score: scoreCandidate(row.title + " " + row.artists, { name: video.title, artists: [video.channel] }),
+            confidence: "manual"
+        };
+        row.status = "matched";
+        row.include = true;
+        row.userPicked = true;
+        row.editing = false;
+        row.manualResults = null;
+        row.manualError = "";
+        row.suggestion = null;
+        exportState.ytResult = null;
+        rerenderExportRow(row);
+        updateExportSummary();
+    }
+
+    async function runManualExportSearch(row) {
+        var query = String(row.query || "").trim() || (row.title + " " + row.artists).trim();
+        row.query = query;
+        row.manualSearching = true;
+        row.manualError = "";
+        row.manualResults = null;
+        rerenderExportRow(row);
+        try {
+            var data = await ytAuthFetch("search", { part: "snippet", type: "video", maxResults: "5", q: query.slice(0, 150) });
+            row.manualResults = (data.items || []).map(function (item) {
+                return {
+                    videoId: (item.id && item.id.videoId) || "",
+                    title: (item.snippet && item.snippet.title) || "",
+                    channel: (item.snippet && item.snippet.channelTitle) || ""
+                };
+            }).filter(function (v) { return v.videoId; });
+        } catch (error) {
+            console.error(error);
+            row.manualError = error.message;
+        }
+        row.manualSearching = false;
+        rerenderExportRow(row);
+    }
+
+    function buildExportRow(row) {
+        var right = [];
+
+        if (row.editing) {
+            var input = h("input", {
+                class: "edit-input",
+                type: "text",
+                placeholder: "Search YouTube for a video…",
+                value: row.query || "",
+                spellcheck: "false",
+                onkeydown: function (e) {
+                    if (e.key === "Enter") {
+                        e.preventDefault();
+                        row.query = input.value;
+                        runManualExportSearch(row);
+                    }
+                }
+            });
+            var edit = h("div", { class: "yt-edit" },
+                h("div", { class: "yt-edit-bar" },
+                    input,
+                    h("button", { class: "small", type: "button", onclick: function () { row.query = input.value; runManualExportSearch(row); } }, "Search"),
+                    h("button", { class: "small ghost", type: "button", onclick: function () { row.editing = false; row.manualResults = null; row.manualError = ""; rerenderExportRow(row); } }, "Close")
+                )
+            );
+            if (row.manualSearching) edit.append(h("div", { class: "muted small-text", text: "Searching YouTube…" }));
+            else if (row.manualError) edit.append(h("div", { class: "error-text small-text", text: row.manualError }));
+            else if (Array.isArray(row.manualResults)) {
+                if (!row.manualResults.length) {
+                    edit.append(h("div", { class: "muted small-text", text: "No YouTube videos found. Try another search." }));
+                } else {
+                    var list = h("div", { class: "yt-results" });
+                    row.manualResults.forEach(function (video) {
+                        list.append(h("button", {
+                            class: "result-btn",
+                            type: "button",
+                            onclick: function () { chooseManualExport(row, video); }
+                        },
+                            h("span", { class: "result-name", text: video.title }),
+                            h("span", { class: "result-meta", text: video.channel })
+                        ));
+                    });
+                    edit.append(list);
+                }
+            }
+            right.push(edit);
+        }
+
+        if (row.match) {
+            right.push(h("div", { class: "match" },
+                h("div", { class: "match-main" },
+                    h("div", { class: "cover-sm cover-placeholder", text: "▶" }),
+                    h("div", { class: "match-info" },
+                        h("div", { class: "match-name" },
+                            h("a", { href: row.match.url, target: "_blank", rel: "noopener noreferrer", text: row.match.title })
+                        ),
+                        h("div", { class: "match-artists", text: row.match.channel + " · YouTube" })
+                    )
+                ),
+                h("span", {
+                    class: "badge badge-" + row.match.confidence,
+                    text: row.match.confidence === "manual" ? "picked" : row.match.confidence + " match"
+                })
+            ));
+        } else if (row.status === "weak" && row.suggestion) {
+            right.push(h("div", { class: "match weak" },
+                h("div", { class: "match-main" },
+                    h("div", { class: "cover-sm cover-placeholder", text: "?" }),
+                    h("div", { class: "match-info" },
+                        h("div", { class: "match-name", text: row.suggestion.title }),
+                        h("div", { class: "match-artists", text: row.suggestion.channel + " · low confidence " + Math.round(row.suggestion.score) + "/100" })
+                    )
+                ),
+                h("span", { class: "badge badge-low", text: "weak guess" })
+            ));
+        } else if (row.status === "matching") {
+            right.push(h("div", { class: "muted small-text", text: "Searching YouTube…" }));
+        } else if (row.status === "pending") {
+            right.push(h("div", { class: "muted small-text", text: "Waiting…" }));
+        } else if (row.status === "error") {
+            right.push(h("div", { class: "error-text small-text", text: "Error: " + (row.error || "unknown error") }));
+        } else if (row.status === "nomatch") {
+            right.push(h("div", { class: "warn-text small-text", text: "No match found on YouTube" }));
+        }
+
+        var weakGuess = !row.match && row.status === "weak" && !!row.suggestion;
+        var includeCb = h("input", {
+            type: "checkbox",
+            checked: !!(row.include && (row.match || weakGuess)),
+            disabled: !(row.match || weakGuess),
+            onchange: function (e) {
+                if (e.target.checked && !row.match && row.suggestion) {
+                    row.match = row.suggestion;
+                    row.match.confidence = "low";
+                    row.status = "matched";
+                }
+                row.include = e.target.checked;
+                exportState.ytResult = null;
+                rerenderExportRow(row);
+                updateExportSummary();
+            }
+        });
+
+        right.push(h("button", {
+            class: "small ghost",
+            type: "button",
+            onclick: function () {
+                row.editing = !row.editing;
+                row.focusEdit = row.editing;
+                if (row.editing && !row.query) row.query = (row.title + " " + row.artists).trim();
+                rerenderExportRow(row);
+            }
+        }, row.editing ? "Hide search" : "Change"));
+
+        var source = h("div", { class: "yt-source" },
+            h("div", { class: "yt-title", text: row.title || "(no title)" }),
+            h("div", { class: "yt-channel", text: (row.artists || "Unknown artist") + " · Spotify" })
+        );
+
+        return h("div", {
+            class: "yt-row" + (row.match ? "" : " no-match"),
+            dataset: { rowId: row.id }
+        },
+            h("label", { class: "yt-check" }, includeCb),
+            source,
+            h("div", { class: "yt-arrow", text: "→" }),
+            h("div", { class: "yt-right" }, right)
+        );
+    }
+
+    async function matchAllExport() {
+        var rows = exportState.rows;
+        var total = rows.length;
+        var done = 0;
+
+        exportState.matching = true;
+        exportState.cancel = false;
+        exportState.ytResult = null;
+        updateExportSummary();
+        setExportProgress(0);
+
+        for (var i = 0; i < rows.length; i++) {
+            var row = rows[i];
+            if (exportState.cancel) break;
+            if (row.match || row.status === "matched") { done++; continue; }
+
+            row.status = "matching";
+            rerenderExportRow(row);
+            var stopReason = "";
+
+            try {
+                var query = (row.title + " " + row.artists).trim();
+                var data = await ytAuthFetch("search", { part: "snippet", type: "video", maxResults: "5", q: query.slice(0, 150) });
+                var videos = (data.items || []).map(function (item) {
+                    return {
+                        videoId: (item.id && item.id.videoId) || "",
+                        title: (item.snippet && item.snippet.title) || "",
+                        channel: (item.snippet && item.snippet.channelTitle) || ""
+                    };
+                }).filter(function (v) { return v.videoId; });
+
+                if (!row.userPicked) {
+                    var sourceText = row.title + " " + row.artists;
+                    var best = null;
+                    videos.forEach(function (v) {
+                        var score = scoreCandidate(sourceText, { name: v.title, artists: [v.channel] });
+                        if (!best || score > best.score) best = { video: v, score: score };
+                    });
+                    if (best && best.score >= ACCEPT_SCORE) {
+                        row.match = {
+                            videoId: best.video.videoId,
+                            title: best.video.title,
+                            channel: best.video.channel,
+                            url: "https://www.youtube.com/watch?v=" + encodeURIComponent(best.video.videoId),
+                            score: best.score,
+                            confidence: matchConfidence(best.score)
+                        };
+                        row.suggestion = null;
+                        row.status = "matched";
+                        row.include = true;
+                    } else if (best && best.score > 0) {
+                        row.match = null;
+                        row.suggestion = {
+                            videoId: best.video.videoId,
+                            title: best.video.title,
+                            channel: best.video.channel,
+                            url: "https://www.youtube.com/watch?v=" + encodeURIComponent(best.video.videoId),
+                            score: best.score,
+                            confidence: "low"
+                        };
+                        row.status = "weak";
+                        row.include = false;
+                    } else {
+                        row.match = null;
+                        row.suggestion = null;
+                        row.status = "nomatch";
+                        row.include = false;
+                    }
+                }
+            } catch (error) {
+                console.error(error);
+                if (!row.userPicked) {
+                    row.status = "error";
+                    row.error = error.message;
+                }
+                if (error.status === 401 || error.status === 403 || /quota/i.test(error.message)) stopReason = error.message;
+            }
+
+            done++;
+            rerenderExportRow(row);
+            setExportProgress(done / total);
+            setExportStatus("Searching YouTube: " + done + " / " + total + (exportState.cancel ? " (stopped)" : ""));
+            updateExportSummary();
+
+            if (stopReason) {
+                for (var k = i + 1; k < rows.length; k++) {
+                    if (!rows[k].match && rows[k].status !== "matched") {
+                        rows[k].status = "error";
+                        rows[k].error = "Not tried: " + stopReason;
+                        rerenderExportRow(rows[k]);
+                    }
+                }
+                done = total;
+                break;
+            }
+
+            if (!exportState.cancel) await sleep(150);
+        }
+
+        exportState.matching = false;
+        var matchedCount = rows.filter(function (r) { return !!r.match; }).length;
+        var weakCount = rows.filter(function (r) { return r.status === "weak"; }).length;
+        var errorCount = rows.filter(function (r) { return r.status === "error"; }).length;
+        setExportProgress(matchedCount / Math.max(1, total));
+        setExportStatus((exportState.cancel ? "Searching stopped. " : "Ready. ") + matchedCount + " of " + total + " songs matched on YouTube"
+            + (weakCount ? " · " + weakCount + " weak guess(es) not selected" : "")
+            + (errorCount ? " · " + errorCount + " search error(s)" : "")
+            + ". Review the list and report below, then create the YouTube playlist.");
+        updateExportSummary();
+    }
+
+    async function loadExportSource() {
+        if (exportState.matching || exportState.creating) return;
+        if (!googleTokenValid()) { setExportStatus("Connect YouTube first, then load a Spotify playlist.", true); return; }
+
+        var sourceSelect = $("exportSource");
+        var sourceId = sourceSelect ? sourceSelect.value : "";
+        if (!sourceId) { setExportStatus("Choose a Spotify playlist or Liked Songs first.", true); return; }
+
+        var sourceLabel = playlistName(sourceId);
+        exportState.rows = [];
+        exportState.playlistName = sourceLabel;
+        exportState.ytResult = null;
+        renderExport();
+        setExportProgress(null);
+        setExportStatus('Reading "' + sourceLabel + '" from Spotify…');
+
+        try {
+            var entries = await getPlaylistEntries(sourceId);
+            var tracks = [];
+            var seen = {};
+            entries.forEach(function (entry) {
+                var item = entry && (entry.item || entry.track || entry);
+                if (!item || typeof item !== "object") return;
+                if (item.type && item.type !== "track") return;
+                var uri = (typeof item.uri === "string" && item.uri.indexOf("spotify:track:") === 0) ? item.uri : (item.id ? "spotify:track:" + item.id : null);
+                if (!uri || seen[uri]) return;
+                seen[uri] = 1;
+                tracks.push(item);
+            });
+
+            if (!tracks.length) { setExportStatus('No songs found in "' + sourceLabel + '".'); return; }
+
+            exportState.rows = tracks.map(function (track) {
+                rowSeq++;
+                return {
+                    id: "x" + rowSeq,
+                    title: track.name || "",
+                    artists: (track.artists || []).map(function (a) { return a.name; }).filter(Boolean).join(", "),
+                    match: null,
+                    suggestion: null,
+                    query: "",
+                    status: "pending",
+                    error: "",
+                    include: false,
+                    editing: false,
+                    manualResults: null,
+                    manualSearching: false,
+                    manualError: "",
+                    userPicked: false,
+                    focusEdit: false
+                };
+            });
+            renderExport();
+            setExportStatus('Loaded ' + songLabel(tracks.length) + ' from "' + sourceLabel + '". Searching YouTube for matches…');
+            await matchAllExport();
+        } catch (error) {
+            console.error(error);
+            setExportStatus("Error: " + error.message, true);
+        }
+    }
+
+    async function createYouTubePlaylist() {
+        if (exportState.matching) { setExportStatus("Wait for searching to finish, or press Stop matching.", true); return; }
+        if (exportState.creating) return;
+        if (!googleTokenValid()) { setExportStatus("Reconnect YouTube first (Google sign-in expired).", true); return; }
+
+        var picked = exportState.rows.filter(function (r) { return r.include && r.match && r.match.videoId; });
+        var videos = [];
+        var videoSeen = {};
+        var videoNames = {};
+        picked.forEach(function (r) {
+            if (videoSeen[r.match.videoId]) return;
+            videoSeen[r.match.videoId] = 1;
+            videoNames[r.match.videoId] = (r.title || "(no title)") + (r.artists ? " — " + r.artists : "");
+            videos.push(r.match.videoId);
+        });
+        if (!videos.length) { setExportStatus("No songs are selected. Match some songs or tick a weak guess first.", true); return; }
+
+        var defaultName = ((exportState.playlistName || "Spotify playlist") + " (from Spotify)").slice(0, 100);
+        var name = prompt("Name for the new YouTube playlist:", defaultName);
+        if (name === null) { setExportStatus("Cancelled."); return; }
+        var clean = name.trim() || defaultName;
+        var privacy = $("exportPrivacy").value || "private";
+
+        exportState.creating = true;
+        exportState.ytResult = null;
+        updateExportSummary();
+        setExportProgress(0);
+
+        try {
+            setExportStatus("Creating YouTube playlist…");
+            var created = await ytAuthFetch("playlists", { part: "snippet,status" }, {
+                method: "POST",
+                body: {
+                    snippet: { title: clean, description: "Exported from Spotify playlist: " + (exportState.playlistName || "") },
+                    status: { privacyStatus: privacy }
+                }
+            });
+            var playlistId = created.id;
+            if (!playlistId) throw new Error("YouTube did not return a playlist ID.");
+
+            var added = 0;
+            var failures = [];
+            var stopReason = "";
+
+            for (var i = 0; i < videos.length; i++) {
+                var vid = videos[i];
+                if (stopReason) {
+                    failures.push({ name: videoNames[vid] || vid, reason: "Not tried: " + stopReason });
+                    continue;
+                }
+                try {
+                    await ytAuthFetch("playlistItems", { part: "snippet" }, {
+                        method: "POST",
+                        body: {
+                            snippet: {
+                                playlistId: playlistId,
+                                resourceId: { kind: "youtube#video", videoId: vid }
+                            }
+                        }
+                    });
+                    added++;
+                } catch (error) {
+                    console.error(error);
+                    failures.push({ name: videoNames[vid] || vid, reason: error.message });
+                    if (error.status === 401 || error.status === 403 || /quota/i.test(error.message)) stopReason = error.message;
+                }
+                setExportProgress((i + 1) / videos.length);
+                setExportStatus("Adding videos to YouTube: " + (i + 1) + " / " + videos.length);
+                await sleep(100);
+            }
+
+            exportState.ytResult = {
+                playlistId: playlistId,
+                name: clean,
+                url: "https://www.youtube.com/playlist?list=" + playlistId,
+                added: added,
+                total: videos.length,
+                failures: failures
+            };
+            setExportProgress(videos.length ? added / videos.length : 1);
+            setExportStatus("Added " + added + " of " + videos.length + ' songs to the YouTube playlist "' + clean + '".'
+                + (failures.length ? " " + failures.length + " could not be added — see the report below." : " Open it: " + exportState.ytResult.url));
+        } catch (error) {
+            console.error(error);
+            exportState.ytResult = { playlistId: "", name: clean, url: "", added: 0, total: videos.length, failures: [], fatal: error.message };
+            setExportStatus("Error: " + error.message, true);
+        }
+
+        exportState.creating = false;
+        updateExportSummary();
+    }
+
+    function renderExportReport() {
+        var box = $("exportReport");
+        if (!box) return;
+        box.textContent = "";
+        if (!exportState.rows.length) { box.classList.add("hidden"); return; }
+        box.classList.remove("hidden");
+        var issues = [];
+        exportState.rows.forEach(function (row) {
+            if (row.match && row.include) return;
+            var name = (row.title || "(no title)") + (row.artists ? " — " + row.artists : "");
+            var reason;
+            if (row.match && !row.include) reason = "Not selected (match: " + row.match.title + " — " + row.match.channel + ")";
+            else if (row.status === "weak" && row.suggestion) reason = "No good match. Best guess: " + row.suggestion.title + " — " + row.suggestion.channel + " (low confidence " + Math.round(row.suggestion.score) + "/100, not selected)";
+            else if (row.status === "error") reason = "Search failed: " + (row.error || "unknown error");
+            else if (row.status === "matching" || row.status === "pending") reason = "Still matching";
+            else reason = "No match found on YouTube";
+            issues.push({ name: name, reason: reason });
+        });
+        var result = exportState.ytResult;
+        if (result && result.failures) {
+            result.failures.forEach(function (f) { issues.push({ name: f.name, reason: "Not added to YouTube: " + f.reason }); });
+        }
+        var lines = [
+            "Mode: Spotify to YouTube",
+            "Spotify source: " + (exportState.playlistName || "(not loaded)"),
+            "Songs loaded: " + exportState.rows.length,
+            "Matched: " + exportState.rows.filter(function (r) { return r.match; }).length,
+            "Selected for YouTube: " + exportState.rows.filter(function (r) { return r.match && r.include; }).length
+        ];
+        if (result && result.url) lines.push("YouTube playlist: " + result.name + " — " + result.url + " (" + result.added + " of " + result.total + " songs added)");
+        if (result && result.fatal) lines.push("YouTube playlist creation failed: " + result.fatal);
+        box.append(buildReport("Not included in the YouTube playlist (" + issues.length + ")", issues, lines, "spotimover-spotify-to-youtube-report.txt", "Spotify to YouTube"));
     }
 
     /* ============================================================
@@ -1701,6 +2558,17 @@
         });
         $("createImportBtn").addEventListener("click", createPlaylistFromImport);
         $("importDestination").addEventListener("change", updateImportDestinationUI);
+
+        $("ytConnectBtn").addEventListener("click", connectGoogle);
+        $("googleClientId").addEventListener("keydown", function (e) {
+            if (e.key === "Enter") connectGoogle();
+        });
+        $("loadExportBtn").addEventListener("click", loadExportSource);
+        $("stopExportMatchBtn").addEventListener("click", function () {
+            exportState.cancel = true;
+            updateExportSummary();
+        });
+        $("exportCreateBtn").addEventListener("click", createYouTubePlaylist);
     }
 
     async function enterApp() {
@@ -1718,14 +2586,25 @@
 
     async function start() {
         $("redirectUri").textContent = REDIRECT_URI;
+        if ($("googleOrigin")) $("googleOrigin").textContent = window.location.origin;
         var savedClient = "";
         var savedYt = "";
+        var savedGoogleClient = "";
         try {
             savedClient = localStorage.getItem(LS_CLIENT) || "";
             savedYt = localStorage.getItem(LS_YT) || "";
+            savedGoogleClient = localStorage.getItem(LS_GOOGLE_CLIENT) || "";
         } catch (e) { /* ignore */ }
         if (savedClient) $("clientId").value = savedClient;
         if (savedYt) $("youtubeKey").value = savedYt;
+        if (savedGoogleClient) $("googleClientId").value = savedGoogleClient;
+
+        var savedGoogle = readGoogleAuth();
+        if (savedGoogle) {
+            exportState.googleToken = savedGoogle.accessToken;
+            exportState.googleExpiresAt = savedGoogle.expiresAt || 0;
+        }
+        updateGoogleAuthUI();
 
         wireEvents();
 

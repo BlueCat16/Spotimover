@@ -32,8 +32,8 @@
         </h1>
 
         <p class="subtitle">
-            Bulk manage your Spotify playlists and Liked Songs, and import
-            YouTube playlists into Spotify — right in your browser.
+            Bulk manage your Spotify playlists and Liked Songs, and move
+            playlists between YouTube and Spotify — right in your browser.
         </p>
 
         <div class="card">
@@ -73,6 +73,7 @@
         <nav class="tabs" aria-label="Sections">
             <button class="tab active" type="button" data-tab="playlists">Playlists</button>
             <button class="tab" type="button" data-tab="import">Import from YouTube</button>
+            <button class="tab" type="button" data-tab="export">Export to YouTube</button>
         </nav>
 
         <!-- ---------- PLAYLISTS TAB ---------- -->
@@ -146,8 +147,9 @@
                     <strong>Source app:</strong> YouTube. <strong>Destination app:</strong> Spotify
                     (a new playlist, one of your playlists, or your Spotify Liked Songs).<br>
                     SpotiMover reads the video titles from a public or unlisted
-                    YouTube playlist, searches Spotify for each song, and shows
-                    you the matches. Review them, then send them to Spotify.
+                    YouTube playlist, searches Spotify for each song, and scores
+                    every match. Weak guesses are not selected and appear in the
+                    report below the list. Review the rows, then send the songs to Spotify.
                 </p>
 
                 <div class="field">
@@ -197,6 +199,7 @@
                     <span id="importSummary" class="muted small-text"></span>
                 </div>
                 <div id="importRows" class="yt-rows"></div>
+                <div id="importReport" class="report hidden"></div>
                 <div class="import-footer">
                     <div class="import-destination">
                         <label for="importDestination">Destination (Spotify)</label>
@@ -208,6 +211,89 @@
                     </label>
                     <button id="createImportBtn" class="primary" type="button" disabled>
                         Create Spotify playlist
+                    </button>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- ---------- EXPORT TAB ---------- -->
+        <div id="tab-export" class="tab-panel hidden">
+
+            <div class="card">
+                <h2>Export from Spotify to YouTube</h2>
+                <p class="note">
+                    <strong>Source app:</strong> Spotify (a playlist or Liked Songs).
+                    <strong>Destination app:</strong> YouTube (a new playlist).<br>
+                    YouTube needs a Google sign-in to create playlists; an API key
+                    alone cannot create a playlist.
+                </p>
+
+                <div class="field">
+                    <label for="googleClientId">Google OAuth Client ID</label>
+                    <input
+                        id="googleClientId"
+                        type="text"
+                        placeholder="Paste your Google OAuth Web Client ID"
+                        autocomplete="off"
+                        spellcheck="false"
+                    >
+                    <div class="note">
+                        In the
+                        <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer">Google Cloud Console</a>:
+                        enable <strong>YouTube Data API v3</strong>, create an OAuth client ID of type
+                        <strong>Web application</strong>, and add <code id="googleOrigin"></code> to
+                        <strong>Authorized JavaScript origins</strong>. While the Google consent screen
+                        is in testing, add your own Google account as a test user.
+                    </div>
+                </div>
+
+                <div class="actions-row auth-row">
+                    <button id="ytConnectBtn" class="primary" type="button">Connect YouTube</button>
+                    <span id="ytAuthState" class="muted small-text warn-text">Not connected.</span>
+                </div>
+
+                <div class="field">
+                    <label for="exportSource">Spotify source (playlist or Liked Songs)</label>
+                    <select id="exportSource"></select>
+                </div>
+
+                <div class="actions-row">
+                    <button id="loadExportBtn" class="secondary" type="button">Load Spotify playlist</button>
+                    <button id="stopExportMatchBtn" class="ghost hidden" type="button">Stop matching</button>
+                </div>
+
+                <div id="exportStatus" class="status" role="status">
+                    Connect YouTube, choose a Spotify playlist, then load its songs.
+                </div>
+                <div id="exportProgressWrap" class="progress hidden">
+                    <div id="exportProgress" class="progress-bar"></div>
+                </div>
+                <div class="note">
+                    YouTube quota: each song search costs about 100 units and each added video
+                    costs 50 units. The free daily quota is 10,000 units per project. Large
+                    playlists may stop when the quota runs out; the report shows which songs were not added.
+                </div>
+            </div>
+
+            <div id="exportResultsCard" class="card hidden">
+                <div class="card-head">
+                    <h2 id="exportTitle">YouTube matches</h2>
+                    <span id="exportSummary" class="muted small-text"></span>
+                </div>
+                <div id="exportRows" class="yt-rows"></div>
+                <div id="exportReport" class="report hidden"></div>
+                <div class="import-footer">
+                    <div class="import-destination">
+                        <label for="exportPrivacy">YouTube playlist privacy</label>
+                        <select id="exportPrivacy">
+                            <option value="private">Private</option>
+                            <option value="unlisted">Unlisted</option>
+                            <option value="public">Public</option>
+                        </select>
+                    </div>
+                    <button id="exportCreateBtn" class="primary" type="button" disabled>
+                        Create YouTube playlist
                     </button>
                 </div>
             </div>

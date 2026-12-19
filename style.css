@@ -773,6 +773,64 @@ button.wide {
     color: var(--muted);
 }
 
+/* ---------- Reports ---------- */
+
+.report {
+    margin-top: 16px;
+}
+
+.report-box {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 14px;
+    background: var(--panel-2);
+    font-size: 13px;
+}
+
+.report-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+}
+
+.report-extra {
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.55;
+    margin-bottom: 6px;
+}
+
+.report-list {
+    margin: 8px 0 0;
+    padding-left: 18px;
+    color: #d3d8dd;
+}
+
+.report-list li {
+    margin-bottom: 5px;
+    overflow-wrap: anywhere;
+}
+
+.match.weak {
+    opacity: .9;
+}
+
+.match-name a {
+    color: inherit;
+}
+
+.match-name a:hover {
+    color: var(--accent);
+}
+
+.auth-row {
+    align-items: center;
+    margin-top: 14px;
+}
+
 /* ---------- Toasts ---------- */
 
 .toasts {
