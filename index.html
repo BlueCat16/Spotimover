@@ -3,1170 +3,217 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SpotiMover</title>
-
-<style>
-* {
-    box-sizing: border-box;
-}
-
-body {
-    margin: 0;
-    min-height: 100vh;
-    background: #090b0d;
-    color: white;
-    font-family: Arial, sans-serif;
-}
-
-.container {
-    max-width: 720px;
-    margin: auto;
-    padding: 40px 20px;
-}
-
-.logo {
-    font-weight: bold;
-    letter-spacing: 1px;
-}
-
-.dot {
-    display: inline-block;
-    width: 12px;
-    height: 12px;
-    background: #1ed760;
-    border-radius: 50%;
-    margin-right: 8px;
-}
-
-h1 {
-    font-size: clamp(42px, 9vw, 68px);
-    line-height: .95;
-    margin-top: 70px;
-}
-
-h1 span {
-    color: #1ed760;
-}
-
-.subtitle {
-    color: #9aa0a6;
-    line-height: 1.6;
-}
-
-.card {
-    margin-top: 30px;
-    padding: 24px;
-    background: #15191d;
-    border: 1px solid #293038;
-    border-radius: 20px;
-}
-
-label {
-    display: block;
-    color: #aaa;
-    font-size: 12px;
-    font-weight: bold;
-    margin-bottom: 8px;
-}
-
-input,
-select,
-button {
-    width: 100%;
-    padding: 14px;
-    border-radius: 12px;
-    font-size: 15px;
-}
-
-input,
-select {
-    background: #0d1114;
-    color: white;
-    border: 1px solid #30373e;
-}
-
-button {
-    border: 0;
-    margin-top: 12px;
-    font-weight: bold;
-    cursor: pointer;
-}
-
-.connect {
-    background: #1ed760;
-    color: #061007;
-}
-
-.copy {
-    background: white;
-    color: black;
-}
-
-.move {
-    background: #35171b;
-    color: #ffb7bd;
-}
-
-button:disabled {
-    opacity: .4;
-    cursor: not-allowed;
-}
-
-.grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 14px;
-}
-
-.status {
-    margin-top: 16px;
-    padding: 14px;
-    background: #0d1114;
-    border-radius: 12px;
-    color: #aaa;
-}
-
-.note {
-    color: #777;
-    font-size: 12px;
-    line-height: 1.5;
-    margin-top: 15px;
-}
-
-.hidden {
-    display: none;
-}
-
-@media(max-width:600px) {
-    .grid {
-        grid-template-columns: 1fr;
-    }
-}
-</style>
+<title>SpotiMover — bulk manage Spotify playlists and import from YouTube</title>
+<meta name="description" content="Move, copy, merge and clean up your Spotify playlists in bulk. Import YouTube playlists into your Spotify account, right in your browser.">
+<link rel="stylesheet" href="style.css">
 </head>
-
 <body>
 
-<div class="container">
-
-    <div class="logo">
-        <span class="dot"></span>
-        SPOTIMOVER
+<header class="topbar">
+    <div class="container topbar-inner">
+        <div class="logo">
+            <span class="dot"></span>
+            SPOTIMOVER
+        </div>
+        <div id="userArea" class="user-area hidden">
+            <span id="userName" class="user-name"></span>
+            <button id="logoutBtn" class="ghost small" type="button">Log out</button>
+        </div>
     </div>
+</header>
 
-    <h1>
-        Move your music.<br>
-        <span>All at once.</span>
-    </h1>
+<main class="container">
 
-    <p class="subtitle">
-        Move every song from one Spotify playlist to another
-        without doing it manually.
-    </p>
+    <!-- ============ LOGIN ============ -->
+    <section id="loginScreen">
+        <h1>
+            Move your music.<br>
+            <span>All at once.</span>
+        </h1>
 
-    <div class="card">
+        <p class="subtitle">
+            Bulk manage your Spotify playlists and import YouTube playlists
+            into your Spotify account — right in your browser.
+        </p>
 
-        <div id="loginScreen">
-
-            <label>
-                Spotify Client ID
-            </label>
-
+        <div class="card">
+            <label for="clientId">Spotify Client ID</label>
             <input
                 id="clientId"
                 placeholder="Paste your Spotify Client ID"
+                autocomplete="off"
+                spellcheck="false"
             >
-
-            <button
-                class="connect"
-                id="connectButton"
-            >
+            <button id="connectButton" class="primary wide" type="button">
                 Connect Spotify
             </button>
 
             <div class="note">
-                Uses Spotify PKCE authentication.
-                Your Client Secret is not required.
+                Uses Spotify PKCE login. Your Client Secret is not needed.<br>
+                Add this Redirect URI in your Spotify app settings:
+                <code id="redirectUri"></code>
+            </div>
+
+            <div class="note">
+                No Client ID yet? Create a free app in the
+                <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener noreferrer">Spotify Developer Dashboard</a>
+                and add the Redirect URI above. Spotify requires the app owner
+                to have a Premium account.
+            </div>
+
+            <div id="loginStatus" class="status hidden" role="status"></div>
+        </div>
+    </section>
+
+    <!-- ============ APP ============ -->
+    <section id="appScreen" class="hidden">
+
+        <p class="tagline">Move your music. <span>All at once.</span></p>
+
+        <nav class="tabs" aria-label="Sections">
+            <button class="tab active" type="button" data-tab="playlists">Playlists</button>
+            <button class="tab" type="button" data-tab="import">Import from YouTube</button>
+        </nav>
+
+        <!-- ---------- PLAYLISTS TAB ---------- -->
+        <div id="tab-playlists" class="tab-panel">
+
+            <div class="card">
+                <div class="card-head">
+                    <h2>Bulk playlist tools</h2>
+                    <button id="refreshBtn" class="ghost small" type="button">Refresh</button>
+                </div>
+
+                <div class="form-row">
+                    <div class="field">
+                        <label for="destinationSelect">Destination playlist</label>
+                        <select id="destinationSelect"></select>
+                    </div>
+                    <div class="field field-check">
+                        <label class="check">
+                            <input type="checkbox" id="skipDuplicates" checked>
+                            Skip songs already in the destination
+                        </label>
+                        <label class="check">
+                            <input type="checkbox" id="newPublic">
+                            Make new playlists public
+                        </label>
+                    </div>
+                </div>
+
+                <div class="actions-row">
+                    <button id="newPlaylistBtn" class="secondary" type="button">+ New playlist</button>
+                    <button id="mergeBtn" class="primary" type="button">Merge selected into new</button>
+                    <button id="copyBtn" class="secondary" type="button">Copy selected to destination</button>
+                    <button id="moveBtn" class="secondary" type="button">Move playlist to destination</button>
+                    <button id="renameBtn" class="secondary" type="button">Rename</button>
+                    <button id="dedupeBtn" class="secondary" type="button">Remove duplicates</button>
+                    <button id="deleteBtn" class="danger" type="button">Remove from library</button>
+                </div>
+
+                <div id="actionStatus" class="status" role="status">
+                    Select playlists below to start.
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-head">
+                    <h2>
+                        Your playlists
+                        <span id="selectionCount" class="count-pill">0 selected</span>
+                    </h2>
+                    <input
+                        id="playlistSearch"
+                        class="search-input"
+                        type="search"
+                        placeholder="Search playlists…"
+                        aria-label="Search playlists"
+                    >
+                </div>
+                <div id="playlistList" class="playlist-list">
+                    <div class="muted">Loading…</div>
+                </div>
             </div>
 
         </div>
 
+        <!-- ---------- IMPORT TAB ---------- -->
+        <div id="tab-import" class="tab-panel hidden">
 
-        <div id="appScreen" class="hidden">
+            <div class="card">
+                <h2>Import a YouTube playlist into Spotify</h2>
+                <p class="note">
+                    SpotiMover reads the video titles from a public or unlisted
+                    YouTube playlist, searches Spotify for each song, and shows
+                    you the matches. Review them, then create a Spotify playlist.
+                </p>
 
-            <div class="grid">
-
-                <div>
-                    <label>From playlist</label>
-
-                    <select id="source"></select>
+                <div class="field">
+                    <label for="youtubeKey">YouTube Data API key</label>
+                    <input
+                        id="youtubeKey"
+                        type="password"
+                        placeholder="Paste your YouTube Data API v3 key"
+                        autocomplete="off"
+                        spellcheck="false"
+                    >
+                    <div class="note">
+                        Free from the
+                        <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer">Google Cloud Console</a>:
+                        enable <strong>YouTube Data API v3</strong>, create an API key,
+                        and restrict it to this website. The key is stored only in this browser.
+                    </div>
                 </div>
 
-                <div>
-                    <label>To playlist</label>
-
-                    <select id="destination"></select>
+                <div class="field">
+                    <label for="ytUrlInput">YouTube playlist link or ID</label>
+                    <input
+                        id="ytUrlInput"
+                        type="text"
+                        placeholder="https://www.youtube.com/playlist?list=PL…"
+                        autocomplete="off"
+                        spellcheck="false"
+                    >
                 </div>
 
+                <div class="actions-row">
+                    <button id="loadYtBtn" class="primary" type="button">Load YouTube playlist</button>
+                    <button id="stopMatchBtn" class="ghost hidden" type="button">Stop matching</button>
+                </div>
+
+                <div id="ytStatus" class="status" role="status">
+                    Paste your API key and a YouTube playlist link to begin.
+                </div>
+                <div id="ytProgressWrap" class="progress hidden">
+                    <div id="ytProgress" class="progress-bar"></div>
+                </div>
             </div>
 
-            <button
-                class="copy"
-                id="copyButton"
-                disabled
-            >
-                Copy all songs
-            </button>
-
-            <button
-                class="move"
-                id="moveButton"
-                disabled
-            >
-                Move all songs
-            </button>
-
-            <div
-                id="status"
-                class="status"
-            >
-                Choose two different playlists.
+            <div id="importResultsCard" class="card hidden">
+                <div class="card-head">
+                    <h2 id="importTitle">Matches</h2>
+                    <span id="importSummary" class="muted small-text"></span>
+                </div>
+                <div id="importRows" class="yt-rows"></div>
+                <div class="import-footer">
+                    <label class="check">
+                        <input type="checkbox" id="importPublic">
+                        Make the new playlist public
+                    </label>
+                    <button id="createImportBtn" class="primary" type="button" disabled>
+                        Create Spotify playlist
+                    </button>
+                </div>
             </div>
 
         </div>
 
-    </div>
+    </section>
 
-</div>
+</main>
 
+<div id="toasts" class="toasts" aria-live="polite"></div>
 
-<script>
-
-"use strict";
-
-
-/* ================================
-   CONFIGURATION
-================================ */
-
-const CLIENT_ID_KEY =
-    "spotimover_client_id";
-
-const VERIFIER_KEY =
-    "spotimover_verifier";
-
-const STATE_KEY =
-    "spotimover_state";
-
-
-const REDIRECT_URI =
-    "https://bluecat16.github.io/Spotimover/";
-
-
-const SCOPES =
-    "playlist-read-private " +
-    "playlist-read-collaborative " +
-    "playlist-modify-private " +
-    "playlist-modify-public";
-
-
-const API =
-    "https://api.spotify.com/v1";
-
-
-let accessToken = null;
-
-
-/* ================================
-   ELEMENTS
-================================ */
-
-const clientInput =
-    document.getElementById("clientId");
-
-const connectButton =
-    document.getElementById("connectButton");
-
-const loginScreen =
-    document.getElementById("loginScreen");
-
-const appScreen =
-    document.getElementById("appScreen");
-
-const source =
-    document.getElementById("source");
-
-const destination =
-    document.getElementById("destination");
-
-const copyButton =
-    document.getElementById("copyButton");
-
-const moveButton =
-    document.getElementById("moveButton");
-
-const status =
-    document.getElementById("status");
-
-
-/* ================================
-   STATUS
-================================ */
-
-function setStatus(message) {
-
-    status.textContent = message;
-
-}
-
-
-/* ================================
-   RANDOM STRING
-================================ */
-
-function randomString(length) {
-
-    const characters =
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZ" +
-        "abcdefghijklmnopqrstuvwxyz" +
-        "0123456789";
-
-    const values =
-        new Uint8Array(length);
-
-    crypto.getRandomValues(values);
-
-    let result = "";
-
-    for (let i = 0; i < length; i++) {
-
-        result +=
-            characters[
-                values[i] %
-                characters.length
-            ];
-
-    }
-
-    return result;
-}
-
-
-/* ================================
-   BASE64 URL
-================================ */
-
-function base64url(buffer) {
-
-    return btoa(
-        String.fromCharCode(
-            ...new Uint8Array(buffer)
-        )
-    )
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
-
-}
-
-
-/* ================================
-   LOGIN
-================================ */
-
-async function login() {
-
-    try {
-
-        const clientId =
-            clientInput.value.trim();
-
-
-        if (!clientId) {
-
-            alert(
-                "Please enter your Spotify Client ID."
-            );
-
-            return;
-
-        }
-
-
-        if (!window.crypto ||
-            !window.crypto.subtle) {
-
-            alert(
-                "Your browser does not support secure login."
-            );
-
-            return;
-
-        }
-
-
-        setStatus(
-            "Preparing Spotify login..."
-        );
-
-
-        const verifier =
-            randomString(64);
-
-        const state =
-            randomString(32);
-
-
-        const hash =
-            await crypto.subtle.digest(
-                "SHA-256",
-                new TextEncoder().encode(
-                    verifier
-                )
-            );
-
-
-        const challenge =
-            base64url(hash);
-
-
-        localStorage.setItem(
-            CLIENT_ID_KEY,
-            clientId
-        );
-
-        localStorage.setItem(
-            VERIFIER_KEY,
-            verifier
-        );
-
-        localStorage.setItem(
-            STATE_KEY,
-            state
-        );
-
-
-        const params =
-            new URLSearchParams({
-
-                response_type: "code",
-
-                client_id: clientId,
-
-                scope: SCOPES,
-
-                redirect_uri: REDIRECT_URI,
-
-                state: state,
-
-                code_challenge_method: "S256",
-
-                code_challenge: challenge
-
-            });
-
-
-        const spotifyURL =
-            "https://accounts.spotify.com/authorize?" +
-            params.toString();
-
-
-        window.location.assign(
-            spotifyURL
-        );
-
-
-    } catch (error) {
-
-        console.error(error);
-
-        setStatus(
-            "Login error: " +
-            error.message
-        );
-
-    }
-
-}
-
-
-/* ================================
-   CONNECT BUTTON
-================================ */
-
-connectButton.addEventListener(
-    "click",
-    login
-);
-
-
-/* ================================
-   TOKEN EXCHANGE
-================================ */
-
-async function handleCallback() {
-
-    const params =
-        new URLSearchParams(
-            window.location.search
-        );
-
-
-    const code =
-        params.get("code");
-
-
-    if (!code) {
-
-        return false;
-
-    }
-
-
-    const returnedState =
-        params.get("state");
-
-    const savedState =
-        localStorage.getItem(
-            STATE_KEY
-        );
-
-
-    if (
-        !returnedState ||
-        returnedState !== savedState
-    ) {
-
-        throw new Error(
-            "Invalid Spotify login state."
-        );
-
-    }
-
-
-    const clientId =
-        localStorage.getItem(
-            CLIENT_ID_KEY
-        );
-
-    const verifier =
-        localStorage.getItem(
-            VERIFIER_KEY
-        );
-
-
-    if (!clientId || !verifier) {
-
-        throw new Error(
-            "Login information was lost. Please try again."
-        );
-
-    }
-
-
-    setStatus(
-        "Finishing Spotify login..."
-    );
-
-
-    const body =
-        new URLSearchParams({
-
-            client_id:
-                clientId,
-
-            grant_type:
-                "authorization_code",
-
-            code:
-                code,
-
-            redirect_uri:
-                REDIRECT_URI,
-
-            code_verifier:
-                verifier
-
-        });
-
-
-    const response =
-        await fetch(
-            "https://accounts.spotify.com/api/token",
-            {
-
-                method: "POST",
-
-                headers: {
-
-                    "Content-Type":
-                        "application/x-www-form-urlencoded"
-
-                },
-
-                body
-
-            }
-        );
-
-
-    const data =
-        await response.json();
-
-
-    if (!response.ok) {
-
-        throw new Error(
-            data.error_description ||
-            "Spotify token exchange failed."
-        );
-
-    }
-
-
-    accessToken =
-        data.access_token;
-
-
-    window.history.replaceState(
-        {},
-        document.title,
-        REDIRECT_URI
-    );
-
-
-    await loadPlaylists();
-
-
-    return true;
-
-}
-
-
-/* ================================
-   SPOTIFY API
-================================ */
-
-async function spotify(
-    endpoint,
-    options = {}
-) {
-
-    const response =
-        await fetch(
-            API + endpoint,
-            {
-
-                ...options,
-
-                headers: {
-
-                    Authorization:
-                        "Bearer " +
-                        accessToken,
-
-                    "Content-Type":
-                        "application/json",
-
-                    ...(options.headers || {})
-
-                }
-
-            }
-        );
-
-
-    const data =
-        await response.json()
-        .catch(() => ({}));
-
-
-    if (!response.ok) {
-
-        throw new Error(
-            data.error?.message ||
-            "Spotify API request failed."
-        );
-
-    }
-
-
-    return data;
-
-}
-
-
-/* ================================
-   PLAYLISTS
-================================ */
-
-async function getPlaylists() {
-
-    let playlists = [];
-
-    let url =
-        "/me/playlists?limit=50";
-
-
-    while (url) {
-
-        const data =
-            await spotify(url);
-
-
-        playlists.push(
-            ...data.items
-        );
-
-
-        if (data.next) {
-
-            const next =
-                new URL(data.next);
-
-            url =
-                next.pathname +
-                next.search;
-
-        } else {
-
-            url = null;
-
-        }
-
-    }
-
-
-    return playlists;
-
-}
-
-
-/* ================================
-   LOAD PLAYLISTS
-================================ */
-
-async function loadPlaylists() {
-
-    setStatus(
-        "Loading your playlists..."
-    );
-
-
-    const playlists =
-        await getPlaylists();
-
-
-    source.innerHTML = "";
-
-    destination.innerHTML = "";
-
-
-    playlists.forEach(
-        playlist => {
-
-            source.add(
-                new Option(
-                    playlist.name,
-                    playlist.id
-                )
-            );
-
-
-            destination.add(
-                new Option(
-                    playlist.name,
-                    playlist.id
-                )
-            );
-
-        }
-    );
-
-
-    loginScreen
-        .classList
-        .add("hidden");
-
-
-    appScreen
-        .classList
-        .remove("hidden");
-
-
-    source.onchange =
-        checkSelection;
-
-    destination.onchange =
-        checkSelection;
-
-
-    checkSelection();
-
-
-    setStatus(
-        "Choose the playlists you want to use."
-    );
-
-}
-
-
-/* ================================
-   SELECTION
-================================ */
-
-function checkSelection() {
-
-    const valid =
-        source.value &&
-        destination.value &&
-        source.value !== destination.value;
-
-
-    copyButton.disabled =
-        !valid;
-
-    moveButton.disabled =
-        !valid;
-
-}
-
-
-/* ================================
-   PLAYLIST SONGS
-================================ */
-
-async function getItems(
-    playlistId
-) {
-
-    let items = [];
-
-    let url =
-        `/playlists/${playlistId}/items?limit=50`;
-
-
-    while (url) {
-
-        const data =
-            await spotify(url);
-
-
-        items.push(
-            ...data.items
-        );
-
-
-        if (data.next) {
-
-            const next =
-                new URL(data.next);
-
-            url =
-                next.pathname +
-                next.search;
-
-        } else {
-
-            url = null;
-
-        }
-
-    }
-
-
-    return items;
-
-}
-
-
-/* ================================
-   ADD SONGS
-================================ */
-
-async function addSongs(
-    playlistId,
-    uris
-) {
-
-    for (
-        let i = 0;
-        i < uris.length;
-        i += 100
-    ) {
-
-        const batch =
-            uris.slice(
-                i,
-                i + 100
-            );
-
-
-        await spotify(
-            `/playlists/${playlistId}/items`,
-            {
-
-                method: "POST",
-
-                body:
-                    JSON.stringify({
-                        uris: batch
-                    })
-
-            }
-        );
-
-
-        setStatus(
-            `Adding songs: ${
-                Math.min(
-                    i + 100,
-                    uris.length
-                )
-            } / ${uris.length}`
-        );
-
-    }
-
-}
-
-
-/* ================================
-   REMOVE SONGS
-================================ */
-
-async function removeSongs(
-    playlistId,
-    items
-) {
-
-    for (
-        let end = items.length;
-        end > 0;
-        end -= 100
-    ) {
-
-        const start =
-            Math.max(
-                0,
-                end - 100
-            );
-
-
-        const batch =
-            items.slice(
-                start,
-                end
-            );
-
-
-        await spotify(
-            `/playlists/${playlistId}/items`,
-            {
-
-                method: "DELETE",
-
-                body:
-                    JSON.stringify({
-
-                        items:
-                            batch.map(
-                                item => ({
-                                    uri:
-                                        item.item.uri
-                                })
-                            )
-
-                    })
-
-            }
-        );
-
-
-        setStatus(
-            `Removing originals: ${
-                items.length - start
-            } / ${items.length}`
-        );
-
-    }
-
-}
-
-
-/* ================================
-   COPY / MOVE
-================================ */
-
-async function transfer(
-    shouldMove
-) {
-
-    const sourceId =
-        source.value;
-
-    const destinationId =
-        destination.value;
-
-
-    if (shouldMove) {
-
-        const confirmed =
-            confirm(
-                "All songs will be copied to the destination playlist and then removed from the source playlist. Continue?"
-            );
-
-
-        if (!confirmed) {
-
-            return;
-
-        }
-
-    }
-
-
-    try {
-
-        copyButton.disabled =
-            true;
-
-        moveButton.disabled =
-            true;
-
-
-        setStatus(
-            "Reading source playlist..."
-        );
-
-
-        const items =
-            await getItems(
-                sourceId
-            );
-
-
-        const tracks =
-            items.filter(
-                item =>
-                    item.item &&
-                    item.item.type === "track" &&
-                    item.item.uri
-            );
-
-
-        if (!tracks.length) {
-
-            setStatus(
-                "No songs were found."
-            );
-
-            return;
-
-        }
-
-
-        const uris =
-            tracks.map(
-                item =>
-                    item.item.uri
-            );
-
-
-        await addSongs(
-            destinationId,
-            uris
-        );
-
-
-        if (shouldMove) {
-
-            await removeSongs(
-                sourceId,
-                tracks
-            );
-
-        }
-
-
-        setStatus(
-            `${shouldMove ? "Moved" : "Copied"} ${
-                tracks.length
-            } songs successfully!`
-        );
-
-
-    } catch (error) {
-
-        console.error(error);
-
-        setStatus(
-            "Error: " +
-            error.message
-        );
-
-    }
-
-
-    checkSelection();
-
-}
-
-
-/* ================================
-   BUTTONS
-================================ */
-
-copyButton.addEventListener(
-    "click",
-    () => transfer(false)
-);
-
-
-moveButton.addEventListener(
-    "click",
-    () => transfer(true)
-);
-
-
-/* ================================
-   STARTUP
-================================ */
-
-(async function() {
-
-    const savedClient =
-        localStorage.getItem(
-            CLIENT_ID_KEY
-        );
-
-
-    if (savedClient) {
-
-        clientInput.value =
-            savedClient;
-
-    }
-
-
-    try {
-
-        await handleCallback();
-
-    } catch (error) {
-
-        console.error(error);
-
-        setStatus(
-            "Error: " +
-            error.message
-        );
-
-    }
-
-})();
-
-</script>
-
+<script src="app.js"></script>
 </body>
-    </html>
+</html>
