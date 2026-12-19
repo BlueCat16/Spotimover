@@ -14,7 +14,10 @@ https://bluecat16.github.io/Spotimover/
 
 ## What is SpotiMover?
 
-SpotiMover is a small web app for managing Spotify playlists in bulk. You sign in with Spotify, then you can copy, move, merge, rename and clean up playlists — and your Spotify Liked Songs — with a few clicks.
+SpotiMover is a small web app for managing Spotify playlists in bulk. There are two ways to use it:
+
+- **Free mode** — no Spotify login, no Client ID, no Premium. SpotiMover reads YouTube playlists and prepares the song list. You then move the list to Spotify with [TuneMyMusic](https://www.tunemymusic.com/) or [Soundiiz](https://soundiiz.com/) (free accounts; see limits below).
+- **Spotify login** — sign in with your own Spotify app Client ID for the full tools: copy, move, merge, rename and clean up playlists and Liked Songs in bulk, and direct export to YouTube.
 
 It moves playlists in both directions:
 
@@ -28,6 +31,14 @@ SpotiMover matches songs between the two apps with a scoring system. Weak or mis
 The app is static files (HTML, CSS and JavaScript) that run fully in the browser. It uses Spotify's PKCE login flow, the YouTube Data API v3, and Google sign-in for export.
 
 ## Features
+
+### Free mode (no Premium)
+
+- Start from the login screen with **Start Free mode**. No Spotify login on this site.
+- **Import from YouTube:** paste a YouTube playlist link and a free YouTube Data API key. Pick the videos you want, then send them to Spotify with **TuneMyMusic** (easiest: paste the YouTube link there; free plan up to 500 songs) or **Soundiiz** (copy the song list, then use Import → From Plain Text; free plan up to 200 songs per transfer).
+- You can also download the song list as a `.txt` file.
+- **Export to YouTube:** free mode opens TuneMyMusic or Soundiiz with Spotify → YouTube. Those sites connect to your Spotify account on their own sites.
+- The Playlists tab, Liked Songs and direct Spotify → YouTube export need the Spotify login (your own Spotify app).
 
 ### Bulk playlist tools
 
@@ -76,16 +87,29 @@ Not every song exists in the other app (covers, live versions, unreleased songs,
 
 ## How to use
 
-### 1. Create a Spotify app (one time)
+### 1. Free mode (no Spotify login, no Premium)
 
-1. Open the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) and create a free app.
+1. Open the [live demo](https://bluecat16.github.io/Spotimover/) and click **Start Free mode**.
+2. **YouTube → Spotify:** open the **Import from YouTube** tab. Paste a free YouTube Data API key and a YouTube playlist link, then click **Load YouTube playlist**. Select the videos you want.
+3. Click **Open TuneMyMusic (YouTube → Spotify)** and paste the YouTube playlist link there, or click **Copy song list for Soundiiz**, then open Soundiiz and use **Import → From Plain Text** and pick Spotify. You can also **Download song list (.txt)**.
+4. **Spotify → YouTube:** open the **Export to YouTube** tab and click the TuneMyMusic or Soundiiz button. Connect Spotify and YouTube on that site and transfer the playlist.
+
+Free plan limits of those sites:
+
+- **TuneMyMusic:** up to 500 songs per transfer.
+- **Soundiiz:** one playlist at a time, up to 200 songs per transfer. Favorites (Liked Songs) are not included in the free plan.
+- Some features on those sites may need their paid plan. SpotiMover does not run these sites; they have their own rules and privacy policies.
+
+### 2. Create a Spotify app (one time, for Spotify login)
+
+1. Open the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) and create an app.
 2. Add this **Redirect URI**: `https://bluecat16.github.io/Spotimover/`
    (the login screen shows the exact Redirect URI for the page you opened).
 3. Save the app and copy its **Client ID**.
 
-No Client Secret is needed.
+No Client Secret is needed. Spotify's rules decide who can create an app; see Limitations.
 
-### 2. Use the Playlists tab
+### 3. Use the Playlists tab
 
 1. Open the [live demo](https://bluecat16.github.io/Spotimover/).
 2. Paste your Client ID and click **Connect Spotify**.
@@ -95,7 +119,7 @@ No Client Secret is needed.
 
 > **Move** removes the original songs from the source playlist (or from Liked Songs) after they are added to the destination. A confirmation dialog appears first.
 
-### 3. Import a YouTube playlist into Spotify
+### 4. Import a YouTube playlist into Spotify
 
 You need a free YouTube Data API key (one time):
 
@@ -114,7 +138,7 @@ Then:
 4. Check the matches and the report. Use **Change** to search and pick another song, tick weak guesses you want, or untick rows you do not want.
 5. Choose the **Destination (Spotify)** and click the import button.
 
-### 4. Export a Spotify playlist to YouTube
+### 5. Export a Spotify playlist to YouTube
 
 You need a Google OAuth **Web client ID** (one time). A YouTube API key cannot create playlists.
 
@@ -225,7 +249,8 @@ There is no build step and there are no dependencies.
 
 ## Limitations
 
-- Needs a Spotify account and your own Spotify Client ID.
+- **Free mode:** no Spotify login on this site, but transfers use TuneMyMusic or Soundiiz (free accounts). TuneMyMusic free: up to 500 songs. Soundiiz free: one playlist at a time, up to 200 songs; no Liked Songs. Free mode does not include the Playlists tab or direct Spotify → YouTube matching. The YouTube side still needs a free YouTube Data API key.
+- **Spotify login:** needs a Spotify account and your own Spotify Client ID. Spotify currently requires the app owner to have Premium to create a Spotify app, so the app owner needs Premium; visitors added to that app can be free accounts.
 - You can only read and change playlists you own or collaborate on. Followed playlists you do not own cannot be edited. Liked Songs are always available for your own account.
 - Liked Songs cannot be renamed, removed from the library, or cleaned of duplicates.
 - Only tracks are transferred. Local files, podcast episodes and unavailable songs are skipped.

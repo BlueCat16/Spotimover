@@ -225,6 +225,9 @@
     var YT_SCOPE = "https://www.googleapis.com/auth/youtube";
     var LS_CLIENT = "spotimover_client_id";
     var LS_YT = "spotimover_youtube_key";
+    var TUNE_YT_TO_SPOTIFY = "https://www.tunemymusic.com/transfer/youtube-to-spotify";
+    var TUNE_SPOTIFY_TO_YT = "https://www.tunemymusic.com/transfer/spotify-to-youtube";
+    var SOUNDIIZ_URL = "https://soundiiz.com/webapp/playlists";
     var PKCE_VERIFIER = "spotimover_pkce_verifier";
     var PKCE_STATE = "spotimover_pkce_state";
     var REDIRECT_URI = window.location.origin + window.location.pathname;
@@ -236,6 +239,7 @@
     var selected = {};
     var selectedCount = function () { return Object.keys(selected).length; };
     var busy = false;
+    var freeMode = false;
     var rowSeq = 0;
     var importState = {
         rows: [],
@@ -742,6 +746,36 @@
         $("userName").textContent = (me && (me.display_name || me.id)) || "Spotify user";
     }
 
+    function applyFreeModeUI() {
+        var free = freeMode;
+        document.body.classList.toggle("free-mode", free);
+        var plTab = document.querySelector('.tab[data-tab="playlists"]');
+        if (plTab) plTab.classList.toggle("hidden", free);
+        $("freeImportNote").classList.toggle("hidden", !free);
+        $("freeImportActions").classList.toggle("hidden", !free);
+        $("freeExportCard").classList.toggle("hidden", !free);
+        $("exportSetupCard").classList.toggle("hidden", free);
+        $("importDestinationWrap").classList.toggle("hidden", free);
+        $("createImportBtn").classList.toggle("hidden", free);
+        $("importPublicLabel").classList.toggle("hidden", free || $("importDestination").value !== "__new__");
+        if (free) {
+            $("exportResultsCard").classList.add("hidden");
+        } else {
+            updateImportDestinationUI();
+        }
+    }
+
+    function enterFreeMode() {
+        freeMode = true;
+        applyFreeModeUI();
+        $("loginScreen").classList.add("hidden");
+        $("appScreen").classList.remove("hidden");
+        $("userArea").classList.remove("hidden");
+        $("userName").textContent = "Free mode";
+        $("logoutBtn").textContent = "Exit free mode";
+        switchTab("import");
+    }
+
     function switchTab(name) {
         var tabs = document.querySelectorAll(".tab");
         tabs.forEach(function (btn) {
@@ -753,7 +787,10 @@
     }
 
     function logout() {
+        var wasFree = freeMode;
         clearAuth();
+        freeMode = false;
+        applyFreeModeUI();
         me = null;
         playlists = [];
         selected = {};
@@ -770,6 +807,8 @@
         $("importReport").textContent = "";
         $("importReport").classList.add("hidden");
         $("ytUrlInput").value = "";
+        $("freeYtLink").textContent = "";
+        $("freeYtLink").classList.add("hidden");
         setYtProgress(null);
         setYtStatus("Paste your API key and a YouTube playlist link to begin.");
         $("exportRows").textContent = "";
@@ -778,8 +817,10 @@
         $("exportReport").classList.add("hidden");
         setExportProgress(null);
         setExportStatus("Connect YouTube, choose a Spotify playlist, then load its songs.");
+        $("logoutBtn").textContent = "Log out";
+        switchTab("playlists");
         showLogin();
-        loginMessage("You are logged out. Connect Spotify to continue.");
+        loginMessage(wasFree ? "Exited free mode. Connect Spotify or start Free mode." : "You are logged out. Connect Spotify to continue.");
     }
 
     /* ============================================================
@@ -1250,17 +1291,24 @@
         var rows = importState.rows;
         var total = rows.length;
         var matched = rows.filter(function (r) { return !!r.match; }).length;
-        var ready = rows.filter(function (r) { return r.include && r.match; }).length;
+        var ready = rows.filter(function (r) { return freeMode ? (r.include && r.ytTitle) : (r.include && r.match); }).length;
+        $("loadYtBtn").disabled = importState.matching || importState.creating;
+        var stopBtn = $("stopMatchBtn");
+        stopBtn.classList.toggle("hidden", freeMode || !(importState.matching && !importState.cancel));
+        stopBtn.textContent = importState.cancel ? "Stopping…" : "Stop matching";
+        if (freeMode) {
+            $("importSummary").textContent = total ? ready + " of " + total + " videos selected" : "";
+            $("copySoundiizBtn").disabled = !ready;
+            $("downloadListBtn").disabled = !ready;
+            renderImportReport();
+            return;
+        }
         $("importSummary").textContent = total
             ? matched + " of " + total + " matched · " + ready + " selected for import"
             : "";
 
         var canCreate = !importState.matching && !importState.creating && rows.some(function (r) { return r.include && r.match; });
         $("createImportBtn").disabled = !canCreate;
-        $("loadYtBtn").disabled = importState.matching || importState.creating;
-        var stopBtn = $("stopMatchBtn");
-        stopBtn.classList.toggle("hidden", !(importState.matching && !importState.cancel));
-        stopBtn.textContent = importState.cancel ? "Stopping…" : "Stop matching";
         updateImportDestinationUI();
         renderImportReport();
     }
@@ -1270,7 +1318,7 @@
         if (!sel) return;
         var value = sel.value;
         var label = $("importPublicLabel");
-        if (label) label.classList.toggle("hidden", value !== "__new__");
+        if (label) label.classList.toggle("hidden", freeMode || value !== "__new__");
         var btn = $("createImportBtn");
         if (btn) {
             btn.textContent = value === "__new__"
@@ -1296,7 +1344,7 @@
         }
     }
 
-    function buildReport(title, items, lines, filename, mode) {
+    function buildReport(title, items, lines, filename, mode, emptyText) {
         var box = h("div", { class: "report-box" });
         box.append(h("div", { class: "report-head" },
             h("strong", { text: title }),
@@ -1324,7 +1372,7 @@
             items.forEach(function (it) { ul.append(h("li", {}, h("strong", { text: it.name }), " — ", it.reason)); });
             box.append(ul);
         } else {
-            box.append(h("div", { class: "muted small-text", text: "All songs are matched and selected." }));
+            box.append(h("div", { class: "muted small-text", text: emptyText || "All songs are matched and selected." }));
         }
         return box;
     }
@@ -1335,6 +1383,22 @@
         box.textContent = "";
         if (!importState.rows.length) { box.classList.add("hidden"); return; }
         box.classList.remove("hidden");
+        if (freeMode) {
+            var freeIssues = [];
+            importState.rows.forEach(function (row) {
+                if (row.include) return;
+                freeIssues.push({ name: row.ytTitle || "(no title)", reason: "Not selected" });
+            });
+            var freeLines = [
+                "Mode: YouTube to Spotify (Free mode)",
+                "YouTube playlist: " + (importState.title || "(unnamed)"),
+                "Videos in YouTube playlist: " + importState.rows.length,
+                "Selected for Spotify: " + importState.rows.filter(function (r) { return r.include; }).length
+            ];
+            if (importState.lastResult) freeLines.push(importState.lastResult);
+            box.append(buildReport("Not selected (" + freeIssues.length + ")", freeIssues, freeLines, "spotimover-youtube-to-spotify-report.txt", "YouTube to Spotify (free mode)", "All selected videos are included."));
+            return;
+        }
         var issues = [];
         importState.rows.forEach(function (row) {
             if (row.match && row.include) return;
@@ -1371,7 +1435,9 @@
         }
 
         card.classList.remove("hidden");
-        $("importTitle").textContent = "Matches for “" + (importState.title || "YouTube playlist") + "”";
+        $("importTitle").textContent = freeMode
+            ? "Videos in “" + (importState.title || "YouTube playlist") + "”"
+            : "Matches for “" + (importState.title || "YouTube playlist") + "”";
         importState.rows.forEach(function (row) {
             rowsEl.append(buildRow(row));
         });
@@ -1426,6 +1492,42 @@
     }
 
     function buildRow(row) {
+        if (freeMode) {
+            var freeCb = h("input", {
+                type: "checkbox",
+                checked: !!row.include,
+                onchange: function (e) {
+                    row.include = e.target.checked;
+                    rerenderRow(row);
+                    updateImportSummary();
+                }
+            });
+            var freeSource = h("div", { class: "yt-source" },
+                h("div", { class: "yt-title", text: row.ytTitle || "(no title)" }),
+                h("div", { class: "yt-channel" },
+                    (row.channel || "YouTube") + " · ",
+                    h("a", {
+                        href: "https://www.youtube.com/watch?v=" + encodeURIComponent(row.videoId),
+                        target: "_blank",
+                        rel: "noopener noreferrer"
+                    }, "Watch")
+                )
+            );
+            return h("div", {
+                class: "yt-row" + (row.include ? "" : " no-match"),
+                dataset: { rowId: row.id }
+            },
+                h("label", { class: "yt-check" }, freeCb),
+                freeSource,
+                h("div", { class: "yt-arrow", text: "→" }),
+                h("div", { class: "yt-right" },
+                    h("div", {
+                        class: row.include ? "muted small-text" : "warn-text small-text",
+                        text: row.include ? "Selected for Spotify (send via TuneMyMusic or Soundiiz)" : "Not selected"
+                    })
+                )
+            );
+        }
         var right = [];
 
         if (row.editing) {
@@ -1691,6 +1793,8 @@
         importState.title = "";
         importState.lastResult = "";
         rowSeq = 0;
+        $("freeYtLink").textContent = "";
+        $("freeYtLink").classList.add("hidden");
         renderImport();
         setYtProgress(null);
         setYtStatus("Loading YouTube playlist…");
@@ -1754,6 +1858,27 @@
 
             importState.title = title;
             importState.rows = videos;
+            if (freeMode) {
+                videos.forEach(function (v) { v.include = true; v.status = "ready"; });
+                renderImport();
+                $("freeYtLink").textContent = "";
+                $("freeYtLink").classList.remove("hidden");
+                $("freeYtLink").append("YouTube playlist link: ");
+                $("freeYtLink").append(h("a", {
+                    href: "https://www.youtube.com/playlist?list=" + encodeURIComponent(playlistId),
+                    target: "_blank",
+                    rel: "noopener noreferrer",
+                    text: "https://www.youtube.com/playlist?list=" + playlistId
+                }));
+                if (!videos.length) {
+                    setYtStatus('The YouTube playlist "' + title + '" has no playable videos.', false);
+                    return;
+                }
+                setYtProgress(1);
+                setYtStatus('Loaded "' + title + '" with ' + videos.length + " videos. Select the songs you want, then send them to Spotify with TuneMyMusic or Soundiiz below.");
+                updateImportSummary();
+                return;
+            }
             renderImport();
 
             if (!videos.length) {
@@ -1851,6 +1976,60 @@
         }
 
         importState.creating = false;
+        updateImportSummary();
+    }
+
+    function freeSongLine(row) {
+        var raw = String(row.ytTitle || "").replace(/\s+/g, " ").trim();
+        var channel = String(row.channel || "").replace(/\s*-\s*Topic$/i, "").trim();
+        var title = cleanTitle(raw);
+        var artist = channel;
+        var dash = raw.match(/^(.{1,80}?)\s+-\s+(.+)$/);
+        if (dash) {
+            artist = dash[1].trim();
+            title = cleanTitle(dash[2]);
+        }
+        if (!title) title = raw;
+        return (artist ? artist + " - " : "") + title;
+    }
+
+    function selectedFreeLines() {
+        return importState.rows
+            .filter(function (r) { return r.include && r.ytTitle; })
+            .map(freeSongLine)
+            .filter(Boolean);
+    }
+
+    function copyForSoundiiz() {
+        var lines = selectedFreeLines();
+        if (!lines.length) { setYtStatus("Select at least one song first.", true); return; }
+        var limited = lines.slice(0, 200);
+        var text = limited.join("\n");
+        var note = limited.length < lines.length
+            ? "Copied the first 200 songs (Soundiiz Free limit is 200 songs per transfer). After the first transfer, come back and copy the rest."
+            : "Copied " + limited.length + (limited.length === 1 ? " song." : " songs.");
+        function done() {
+            importState.lastResult = "Free mode: " + note;
+            setYtStatus(note + " Next: open Soundiiz, log in, choose Import → From Plain Text, paste the list, and pick Spotify as the destination.");
+            updateImportSummary();
+        }
+        function fallback() {
+            downloadText("spotimover-soundiiz-list.txt", text + "\n");
+            setYtStatus("Could not copy automatically. The song list was downloaded instead — paste it into Soundiiz Import → From Plain Text.");
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(done).catch(fallback);
+        } else {
+            fallback();
+        }
+    }
+
+    function downloadFreeList() {
+        var lines = selectedFreeLines();
+        if (!lines.length) { setYtStatus("Select at least one song first.", true); return; }
+        downloadText("spotimover-song-list.txt", lines.join("\n") + "\n");
+        importState.lastResult = "Free mode: downloaded a song list with " + lines.length + " songs.";
+        setYtStatus("Downloaded the song list (" + lines.length + " songs).");
         updateImportSummary();
     }
 
@@ -2528,6 +2707,13 @@
         $("clientId").addEventListener("keydown", function (e) {
             if (e.key === "Enter") login();
         });
+        $("freeModeBtn").addEventListener("click", enterFreeMode);
+        $("tuneImportBtn").addEventListener("click", function () { window.open(TUNE_YT_TO_SPOTIFY, "_blank", "noopener,noreferrer"); });
+        $("copySoundiizBtn").addEventListener("click", copyForSoundiiz);
+        $("soundiizOpenBtn").addEventListener("click", function () { window.open(SOUNDIIZ_URL, "_blank", "noopener,noreferrer"); });
+        $("downloadListBtn").addEventListener("click", downloadFreeList);
+        $("tuneExportBtn").addEventListener("click", function () { window.open(TUNE_SPOTIFY_TO_YT, "_blank", "noopener,noreferrer"); });
+        $("soundiizExportBtn").addEventListener("click", function () { window.open(SOUNDIIZ_URL, "_blank", "noopener,noreferrer"); });
         $("logoutBtn").addEventListener("click", logout);
 
         document.querySelectorAll(".tab").forEach(function (btn) {

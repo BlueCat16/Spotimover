@@ -37,6 +37,28 @@
         </p>
 
         <div class="card">
+            <h2>Free mode — no Premium, no Client ID</h2>
+            <p class="note">
+                Move playlists between YouTube and Spotify with free accounts.
+                SpotiMover reads the YouTube playlist. The Spotify side is done by
+                TuneMyMusic or Soundiiz, which connect to your Spotify account on their own sites.
+            </p>
+            <button id="freeModeBtn" class="primary wide" type="button">
+                Start Free mode
+            </button>
+            <ul class="note free-list">
+                <li><strong>TuneMyMusic</strong> free plan: up to 500 songs.</li>
+                <li><strong>Soundiiz</strong> free plan: one playlist at a time, up to 200 songs.</li>
+                <li>No Spotify login is needed on this site. YouTube needs a free YouTube Data API key.</li>
+            </ul>
+        </div>
+
+        <div class="card">
+            <h2>Spotify login (your own Spotify app)</h2>
+            <p class="note">
+                Full SpotiMover tools: bulk playlist actions, Liked Songs, and direct
+                Spotify to YouTube export. Needs a Spotify Client ID from your own Spotify app.
+            </p>
             <label for="clientId">Spotify Client ID</label>
             <input
                 id="clientId"
@@ -55,7 +77,7 @@
             </div>
 
             <div class="note">
-                No Client ID yet? Create a free app in the
+                No Client ID yet? Create an app in the
                 <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener noreferrer">Spotify Developer Dashboard</a>
                 and add the Redirect URI above.
             </div>
@@ -150,6 +172,12 @@
                     every match. Weak guesses are not selected and appear in the
                     report below the list. Review the rows, then send the songs to Spotify.
                 </p>
+                <p id="freeImportNote" class="note hidden">
+                    <strong>Free mode:</strong> SpotiMover reads the YouTube videos and prepares
+                    the song list. Matching and saving to Spotify is done on TuneMyMusic
+                    (free, up to 500 songs) or Soundiiz (free, up to 200 songs per transfer).
+                    No Spotify login is needed on this site.
+                </p>
 
                 <div class="field">
                     <label for="youtubeKey">YouTube Data API key</label>
@@ -200,7 +228,7 @@
                 <div id="importRows" class="yt-rows"></div>
                 <div id="importReport" class="report hidden"></div>
                 <div class="import-footer">
-                    <div class="import-destination">
+                    <div class="import-destination" id="importDestinationWrap">
                         <label for="importDestination">Destination (Spotify)</label>
                         <select id="importDestination"></select>
                     </div>
@@ -212,6 +240,21 @@
                         Create Spotify playlist
                     </button>
                 </div>
+                <div id="freeImportActions" class="free-actions hidden">
+                    <h3>Send selected songs to Spotify</h3>
+                    <div class="actions-row">
+                        <button id="tuneImportBtn" class="primary" type="button">Open TuneMyMusic (YouTube → Spotify)</button>
+                        <button id="copySoundiizBtn" class="secondary" type="button">Copy song list for Soundiiz</button>
+                        <button id="soundiizOpenBtn" class="secondary" type="button">Open Soundiiz</button>
+                        <button id="downloadListBtn" class="ghost" type="button">Download song list (.txt)</button>
+                    </div>
+                    <div id="freeYtLink" class="note hidden"></div>
+                    <ol class="free-steps">
+                        <li><strong>TuneMyMusic (easy):</strong> open the button, connect Spotify, paste the YouTube playlist link, and transfer. Free: up to 500 songs.</li>
+                        <li><strong>Soundiiz (plain text):</strong> copy the song list, open Soundiiz, log in, go to Import → From Plain Text, paste the list, then choose Spotify. Free: up to 200 songs per transfer.</li>
+                        <li>These buttons open other websites. They have their own rules and privacy policies. SpotiMover does not run them.</li>
+                    </ol>
+                </div>
             </div>
 
         </div>
@@ -219,7 +262,25 @@
         <!-- ---------- EXPORT TAB ---------- -->
         <div id="tab-export" class="tab-panel hidden">
 
-            <div class="card">
+            <div id="freeExportCard" class="card hidden">
+                <h2>Free mode: Spotify → YouTube</h2>
+                <p class="note">
+                    SpotiMover needs your own Spotify app to read Spotify playlists here.
+                    In free mode, use a free transfer website with your free accounts:
+                </p>
+                <div class="actions-row">
+                    <button id="tuneExportBtn" class="primary" type="button">Open TuneMyMusic (Spotify → YouTube)</button>
+                    <button id="soundiizExportBtn" class="secondary" type="button">Open Soundiiz (Spotify → YouTube)</button>
+                </div>
+                <ol class="free-steps">
+                    <li><strong>TuneMyMusic:</strong> connect Spotify and YouTube, pick your playlists (or Liked Songs), and transfer. Free: up to 500 songs.</li>
+                    <li><strong>Soundiiz:</strong> connect Spotify and YouTube, then transfer a playlist. Free: one playlist at a time, up to 200 songs.</li>
+                    <li>Log in to those sites with your free Spotify account. Some features, such as Liked Songs or large playlists, may need their paid plan.</li>
+                    <li>For SpotiMover's own matching and reports, click <strong>Exit free mode</strong> and log in with a Spotify Client ID.</li>
+                </ol>
+            </div>
+
+            <div id="exportSetupCard" class="card">
                 <h2>Export from Spotify to YouTube</h2>
                 <p class="note">
                     <strong>Source app:</strong> Spotify (a playlist or Liked Songs).
