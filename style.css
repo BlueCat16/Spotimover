@@ -364,6 +364,41 @@ button.wide {
     margin-top: 14px;
 }
 
+.link-btn {
+    background: none;
+    border: 0;
+    padding: 0;
+    color: var(--accent);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.help {
+    margin-top: 14px;
+    color: var(--dim);
+    font-size: 12px;
+    line-height: 1.55;
+}
+
+.help summary {
+    cursor: pointer;
+    color: #b5bbc1;
+}
+
+.help p {
+    margin: 8px 0 0;
+}
+
+.help-list {
+    margin: 8px 0 0;
+    padding-left: 18px;
+}
+
+.help-list li {
+    margin-bottom: 4px;
+}
+
 .error-text {
     color: var(--error);
 }

@@ -76,15 +76,42 @@ Not every song exists in the other app (covers, live versions, unreleased songs,
 
 ## How to use
 
-### 1. Create a Spotify app (one time)
+### 1. Spotify login (one time)
+
+SpotiMover has two login modes:
+
+- **Shared app (one click, easiest).** If the site owner has set a shared Spotify Client ID (the `SHARED_CLIENT_ID` value in `app.js`), visitors do not need to paste anything. Click **Connect Spotify** and log in.
+- **Your own Spotify app.** Paste your own Client ID.
+
+To create your own Spotify app:
 
 1. Open the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) and create a free app.
 2. Add this **Redirect URI**: `https://bluecat16.github.io/Spotimover/`
    (the login screen shows the exact Redirect URI for the page you opened).
 3. Save the app and copy its **Client ID**.
-4. Note: Spotify requires the app owner to have an active **Spotify Premium** account for Development Mode apps.
 
 No Client Secret is needed.
+
+### Who needs Spotify Premium?
+
+**Only the person who creates the Spotify app (the app owner) needs Spotify Premium.** This is a Spotify rule for Development Mode apps (since February 2026).
+
+- Other people can use that app with a **free Spotify account**.
+- The app owner must add each person's name and Spotify email in the Developer Dashboard: your app → **Settings** → **Users Management** → **Add new user**.
+- Each app can have up to **5 Spotify users** in total (the owner plus up to 5 more).
+- If the owner's Premium subscription ends, the app stops working until it is renewed.
+- A user who is not on the allowlist can finish the Spotify login, but every API request then fails with HTTP `403`. SpotiMover shows a message that explains this.
+- A free Spotify account cannot create its own developer app. Extended access (more than 5 users) is only for registered businesses with Spotify approval.
+
+**Using SpotiMover with a free Spotify account:**
+
+1. Ask someone with Premium to create one Spotify app (steps above) and send you its Client ID — or, if the site owner set a shared Client ID, use that.
+2. Ask the owner to add your name and Spotify email in **Users Management** of that app.
+3. Open SpotiMover, paste the Client ID (or click **Connect Spotify** in shared mode), and log in.
+
+**No Premium app available at all?** Free websites can move playlists between YouTube and Spotify, for example [Soundiiz](https://soundiiz.com/) (free: one playlist at a time, up to 200 songs per transfer) and [TuneMyMusic](https://www.tunemymusic.com/) (free plan has limits). SpotiMover does not run these services; they follow their own rules and privacy policies.
+
+**Make the app one-click for everyone:** the site owner can create one Spotify app with Premium, add the live Redirect URI, and set `SHARED_CLIENT_ID = "<Client ID>"` in `app.js`. Then every visitor clicks **Connect Spotify** with no setup. Add each visitor's Spotify email in **Users Management** (up to 5 users).
 
 ### 2. Use the Playlists tab
 
@@ -226,8 +253,8 @@ There is no build step and there are no dependencies.
 
 ## Limitations
 
-- Needs a Spotify account and your own Spotify Client ID.
-- Development Mode Spotify apps require the app owner to have Premium.
+- Needs a Spotify account and a Spotify Client ID from an app whose owner has Premium (or the shared app set by the site owner).
+- Spotify Development Mode apps: the app **owner** needs Premium; other users can be free accounts added to the app's allowlist (up to 5 users), and each added user must be listed in **Settings → Users Management**.
 - You can only read and change playlists you own or collaborate on. Followed playlists you do not own cannot be edited. Liked Songs are always available for your own account.
 - Liked Songs cannot be renamed, removed from the library, or cleaned of duplicates.
 - Only tracks are transferred. Local files, podcast episodes and unavailable songs are skipped.

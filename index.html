@@ -37,29 +37,63 @@
         </p>
 
         <div class="card">
-            <label for="clientId">Spotify Client ID</label>
-            <input
-                id="clientId"
-                placeholder="Paste your Spotify Client ID"
-                autocomplete="off"
-                spellcheck="false"
-            >
+            <p id="sharedLoginNote" class="note hidden">
+                <strong>Quick start:</strong> this site uses a shared Spotify app.
+                No Client ID to paste. Click <strong>Connect Spotify</strong>.
+            </p>
+
+            <div id="clientIdField">
+                <label for="clientId">Spotify Client ID</label>
+                <input
+                    id="clientId"
+                    placeholder="Paste your Spotify Client ID"
+                    autocomplete="off"
+                    spellcheck="false"
+                >
+            </div>
+
             <button id="connectButton" class="primary wide" type="button">
                 Connect Spotify
             </button>
 
+            <div id="sharedSwitch" class="note hidden">
+                <button id="useOwnAppBtn" class="link-btn" type="button">
+                    Use my own Spotify Client ID instead
+                </button>
+            </div>
+
             <div class="note">
                 Uses Spotify PKCE login. Your Client Secret is not needed.<br>
-                Add this Redirect URI in your Spotify app settings:
+                If you use your own app, add this Redirect URI in its settings:
                 <code id="redirectUri"></code>
             </div>
 
             <div class="note">
                 No Client ID yet? Create a free app in the
                 <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener noreferrer">Spotify Developer Dashboard</a>
-                and add the Redirect URI above. Spotify requires the app owner
-                to have a Premium account.
+                and add the Redirect URI above.
             </div>
+
+            <details class="help">
+                <summary>Spotify Premium: who needs it?</summary>
+                <p>
+                    <strong>Only the person who creates the Spotify app (the app owner) needs Premium.</strong>
+                    Other people can use that app with a free Spotify account, but the owner must
+                    add their Spotify email in the Developer Dashboard:
+                    app → <em>Settings</em> → <em>Users Management</em> → <em>Add new user</em>.
+                    One app can have up to 5 Spotify users in total.
+                </p>
+                <p>
+                    A free Spotify account cannot create its own developer app. If you do not
+                    have Premium, ask someone who has it to create one app and add your email.
+                    If that is not possible, these free websites move playlists between YouTube
+                    and Spotify (SpotiMover does not run them):
+                </p>
+                <ul class="help-list">
+                    <li><a href="https://soundiiz.com/" target="_blank" rel="noopener noreferrer">Soundiiz</a> — free plan: one playlist at a time, up to 200 songs.</li>
+                    <li><a href="https://www.tunemymusic.com/" target="_blank" rel="noopener noreferrer">TuneMyMusic</a> — free plan has limits.</li>
+                </ul>
+            </details>
 
             <div id="loginStatus" class="status hidden" role="status"></div>
         </div>

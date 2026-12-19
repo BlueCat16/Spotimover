@@ -224,6 +224,10 @@
     var SS_GOOGLE_AUTH = "spotimover_google_auth";
     var YT_SCOPE = "https://www.googleapis.com/auth/youtube";
     var LS_CLIENT = "spotimover_client_id";
+    // Optional one-click login: paste one Spotify Client ID here to let every visitor
+    // log in without a Client ID of their own. Leave empty to ask each visitor for one.
+    var SHARED_CLIENT_ID = "";
+    var useOwnApp = false;
     var LS_YT = "spotimover_youtube_key";
     var PKCE_VERIFIER = "spotimover_pkce_verifier";
     var PKCE_STATE = "spotimover_pkce_state";
@@ -386,10 +390,29 @@
             .replace(/=+$/, "");
     }
 
+    function sharedAppActive() {
+        return !!SHARED_CLIENT_ID && !useOwnApp;
+    }
+
+    function updateLoginMode() {
+        var hasShared = !!SHARED_CLIENT_ID;
+        var shared = sharedAppActive();
+        $("clientIdField").classList.toggle("hidden", shared);
+        $("sharedLoginNote").classList.toggle("hidden", !shared);
+        $("sharedSwitch").classList.toggle("hidden", !hasShared);
+        if (hasShared) {
+            $("useOwnAppBtn").textContent = useOwnApp
+                ? "Use the shared app instead (no Client ID needed)"
+                : "Use my own Spotify Client ID instead";
+        }
+    }
+
     async function login(clientIdOverride) {
         var clientId;
         if (typeof clientIdOverride === "string") {
             clientId = clientIdOverride.trim();
+        } else if (sharedAppActive()) {
+            clientId = SHARED_CLIENT_ID;
         } else {
             clientId = $("clientId").value.trim();
         }
@@ -556,7 +579,7 @@
                 if (typeof msg !== "string") msg = "Spotify request failed (" + response.status + ")";
                 if (response.status === 401 && retried) msg = "Spotify session expired. Please log out and log in again.";
                 if (response.status === 403) {
-                    msg += " Make sure the playlist is yours (or collaborative), and that your Spotify app has the needed permissions.";
+                    msg += " Spotify refused access. Common causes: the Spotify app owner does not have Premium, your Spotify email is not on the app's allowlist (Developer Dashboard > your app > Settings > Users Management), or the playlist is not yours or collaborative.";
                 }
                 var err = new Error(msg);
                 err.status = response.status;
@@ -2525,6 +2548,10 @@
 
     function wireEvents() {
         $("connectButton").addEventListener("click", function () { login(); });
+        $("useOwnAppBtn").addEventListener("click", function () {
+            useOwnApp = !useOwnApp;
+            updateLoginMode();
+        });
         $("clientId").addEventListener("keydown", function (e) {
             if (e.key === "Enter") login();
         });
@@ -2598,6 +2625,7 @@
         if (savedClient) $("clientId").value = savedClient;
         if (savedYt) $("youtubeKey").value = savedYt;
         if (savedGoogleClient) $("googleClientId").value = savedGoogleClient;
+        updateLoginMode();
 
         var savedGoogle = readGoogleAuth();
         if (savedGoogle) {
