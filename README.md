@@ -37,6 +37,7 @@ The app is static files (HTML, CSS and JavaScript) that run fully in the browser
 - Start from the login screen with **Start Free mode**. No Spotify login on this site.
 - **Import from YouTube:** paste a YouTube playlist link and a free YouTube Data API key. Pick the videos you want, then send them to Spotify with **TuneMyMusic** (easiest: paste the YouTube link there; free plan up to 500 songs) or **Soundiiz** (copy the song list, then use Import → From Plain Text; free plan up to 200 songs per transfer).
 - You can also download the song list as a `.txt` file.
+- **Build a song list (paste a list):** open the **Song list** tab. Paste one song per line (use `Artist - Song`) or load a `.txt` file. Duplicate lines are removed. Select the songs you want. You can copy the list for Soundiiz (first 200 songs) or download the list as a `.txt` file.
 - **Export to YouTube:** free mode opens TuneMyMusic or Soundiiz with Spotify → YouTube. Those sites connect to your Spotify account on their own sites.
 - The Playlists tab, Liked Songs and direct Spotify → YouTube export need the Spotify login (your own Spotify app).
 
@@ -90,6 +91,7 @@ Not every song exists in the other app (covers, live versions, unreleased songs,
 ### 1. Free mode (no Spotify login, no Premium)
 
 1. Open the [live demo](https://bluecat16.github.io/Spotimover/) and click **Start Free mode**.
+1b. **Build a song list (paste a list):** open the **Song list** tab. Paste one song per line (use `Artist - Song`) or load a `.txt` file. Select the songs you want.
 2. **YouTube → Spotify:** open the **Import from YouTube** tab. Paste a free YouTube Data API key and a YouTube playlist link, then click **Load YouTube playlist**. Select the videos you want.
 3. Click **Open TuneMyMusic (YouTube → Spotify)** and paste the YouTube playlist link there, or click **Copy song list for Soundiiz**, then open Soundiiz and use **Import → From Plain Text** and pick Spotify. You can also **Download song list (.txt)**.
 4. **Spotify → YouTube:** open the **Export to YouTube** tab and click the TuneMyMusic or Soundiiz button. Connect Spotify and YouTube on that site and transfer the playlist.

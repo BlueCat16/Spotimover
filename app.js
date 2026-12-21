@@ -259,6 +259,11 @@
         googleExpiresAt: 0,
         ytResult: null
     };
+    var listState = {
+        rows: [],
+        title: "",
+        lastResult: ""
+    };
 
     /* ============================================================
        SMALL UTILITIES
@@ -751,6 +756,8 @@
         document.body.classList.toggle("free-mode", free);
         var plTab = document.querySelector('.tab[data-tab="playlists"]');
         if (plTab) plTab.classList.toggle("hidden", free);
+        var listTabBtn = document.getElementById("listTabBtn");
+        if (listTabBtn) listTabBtn.classList.toggle("hidden", !free);
         $("freeImportNote").classList.toggle("hidden", !free);
         $("freeImportActions").classList.toggle("hidden", !free);
         $("freeExportCard").classList.toggle("hidden", !free);
@@ -783,6 +790,7 @@
         });
         $("tab-playlists").classList.toggle("hidden", name !== "playlists");
         $("tab-import").classList.toggle("hidden", name !== "import");
+        $("tab-list").classList.toggle("hidden", name !== "list");
         $("tab-export").classList.toggle("hidden", name !== "export");
     }
 
@@ -796,6 +804,14 @@
         selected = {};
         busy = false;
         importState = { rows: [], title: "", matching: false, cancel: false, creating: false, lastResult: "" };
+        listState = { rows: [], title: "", lastResult: "" };
+        $("listTextInput").value = "";
+        $("listFileInput").value = "";
+        $("listRows").textContent = "";
+        $("listReport").textContent = "";
+        $("listReport").classList.add("hidden");
+        updateListSummary();
+        setListStatus("Paste song lines to load the list.");
         exportState.rows = [];
         exportState.playlistName = "";
         exportState.matching = false;
@@ -2034,8 +2050,185 @@
     }
 
     /* ============================================================
+       SONG LIST TAB: build a list from pasted text
+    ============================================================ */
+
+    function setListStatus(message, isError) {
+        var el = $("listStatus");
+        if (!el) return;
+        el.textContent = message;
+        el.classList.toggle("error-text", !!isError);
+    }
+
+    function copyTextSafe(text, done, fallback) {
+
+        function fb() { fallback(); }
+
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(done).catch(fb);
+        } else {
+            fb();
+        }
+    }
+
+    function loadSongList() {
+        var input = $("listTextInput");
+        var raw = input ? (input.value || "").trim() : "";
+        if (!raw) {
+            setListStatus("Paste song lines first.", true);
+            return;
+        }
+        var lines = [];
+        raw.split(/\r?\n/).forEach(function (l) {
+            l = l.trim();
+            if (l) lines.push(l);
+        });
+        if (!lines.length) {
+            setListStatus("No song lines found.", true);
+            return;
+        }
+        listState.rows = uniqueInOrder(lines).map(function (line, i) {
+            return { id: "l" + (i + 1), line: line, include: true };
+        });
+        listState.title = "Song list (" + listState.rows.length + " songs)";
+        listState.lastResult = "";
+        renderList();
+        setListStatus("Loaded " + listState.rows.length + " songs. Select the ones you want, then copy for Soundiiz or download the list.");
+    }
+
+    function buildListRow(row) {
+        return h("div", {
+            class: "yt-row" + (row.include ? "" : " no-match"),
+            dataset: { rowId: row.id }
+        },
+            h("label", { class: "yt-check" },
+                h("input", {
+                    type: "checkbox",
+                    checked: !!row.include,
+                    onchange: function (e) {
+                        row.include = e.target.checked;
+                        rerenderListRow(row);
+                        updateListSummary();
+                    }
+                })),
+            h("div", { class: "yt-source" },
+                h("div", { class: "yt-title", text: row.line })),
+            h("div", { class: "yt-arrow", text: "→" }),
+            h("div", { class: "yt-right" },
+                h("div", {
+                    class: row.include ? "muted small-text" : "warn-text small-text",
+                    text: row.include ? "Selected" : "Not selected"
+                }))
+        );
+    }
+
+    function rerenderListRow(row) {
+        var container = $("listRows");
+        if (!container) return;
+        var selector = '[data-row-id="' + row.id + '"]';
+        var old = container.querySelector(selector);
+        if (!old) return;
+        old.replaceWith(buildListRow(row));
+    }
+
+    function renderList() {
+        var rowsEl = $("listRows");
+        if (rowsEl) rowsEl.textContent = "";
+        listState.rows.forEach(function (row) {
+            if (rowsEl) rowsEl.append(buildListRow(row));
+        });
+        updateListSummary();
+    }
+
+    function updateListSummary() {
+        var total = listState.rows.length;
+        var ready = listState.rows.filter(function (r) { return r.include; }).length;
+        var statusEl = $("listStatus");
+        if (statusEl) {
+            statusEl.textContent = total ? (ready + " of " + total + " songs selected") : "Paste song lines to load the list.";
+        }
+        var copyBtn = $("copyListBtn");
+        if (copyBtn) {
+            copyBtn.classList.toggle("hidden", !total);
+            copyBtn.disabled = !ready;
+        }
+        var dlBtn = $("downloadSongListBtn");
+        if (dlBtn) {
+            dlBtn.classList.toggle("hidden", !total);
+            dlBtn.disabled = !ready;
+        }
+        renderListReport();
+    }
+
+    function loadListFile(e) {
+        var file = e.target.files && e.target.files[0];
+        if (!file) return;
+        file.text().then(function (text) {
+            $("listTextInput").value = text;
+            loadSongList();
+        }).catch(function () {
+            setListStatus("Could not read the file.", true);
+        });
+    }
+
+    function renderListReport() {
+        var box = $("listReport");
+        if (!box) return;
+        box.textContent = "";
+        if (!listState.rows.length) {
+            box.classList.add("hidden");
+            return;
+        }
+        box.classList.remove("hidden");
+        var issues = listState.rows.filter(function (r) { return !r.include; }).map(function (r) {
+            return { name: r.line, reason: "Not selected" };
+        });
+        var lines = [
+            "Mode: Song list",
+            "Songs: " + listState.rows.length,
+            "Selected: " + listState.rows.filter(function (r) { return r.include; }).length
+        ];
+        if (listState.lastResult) lines.push(listState.lastResult);
+        box.append(buildReport("Not selected (" + issues.length + ")", issues, lines, "spotimover-song-list-report.txt", "Song list", "All selected songs are included."));
+    }
+
+    function copyListForSoundiiz() {
+        var lines = listState.rows.filter(function (r) { return r.include; }).map(function (r) { return r.line; });
+        if (!lines.length) {
+            setListStatus("Select at least one song first.", true);
+            return;
+        }
+        var limited = lines.slice(0, 200);
+        var text = limited.join("\n");
+        var note = limited.length < lines.length
+            ? "Copied the first 200 songs (Soundiiz Free limit is 200 songs per transfer). Copy the rest after the first transfer."
+            : "Copied " + limited.length + (limited.length === 1 ? " song" : " songs") + ".";
+        copyTextSafe(text, function () {
+            listState.lastResult = "Free mode: " + note;
+            setListStatus(note + " Next: open Soundiiz, log in, choose Import → From Plain Text, paste the list, and pick Spotify as the destination.");
+        }, function () {
+            downloadText("spotimover-soundiiz-list.txt", text + "\n");
+            setListStatus("Could not copy automatically. The song list was downloaded instead — paste it into Soundiiz Import → From Plain Text.");
+        });
+        updateListSummary();
+    }
+
+    function downloadList() {
+        var lines = listState.rows.filter(function (r) { return r.include; }).map(function (r) { return r.line; });
+        if (!lines.length) {
+            setListStatus("Select at least one song first.", true);
+            return;
+        }
+        downloadText("spotimover-song-list.txt", lines.join("\n") + "\n");
+        listState.lastResult = "Free mode: downloaded a song list with " + lines.length + " songs.";
+        setListStatus("Downloaded the song list (" + lines.length + " songs).");
+        updateListSummary();
+    }
+
+    /* ============================================================
        EXPORT: SPOTIFY TO YOUTUBE
     ============================================================ */
+
 
     function setExportStatus(message, isError) {
         var el = $("exportStatus");
@@ -2712,6 +2905,10 @@
         $("copySoundiizBtn").addEventListener("click", copyForSoundiiz);
         $("soundiizOpenBtn").addEventListener("click", function () { window.open(SOUNDIIZ_URL, "_blank", "noopener,noreferrer"); });
         $("downloadListBtn").addEventListener("click", downloadFreeList);
+        $("loadListBtn").addEventListener("click", loadSongList);
+        $("copyListBtn").addEventListener("click", copyListForSoundiiz);
+        $("downloadSongListBtn").addEventListener("click", downloadList);
+        $("listFileInput").addEventListener("change", loadListFile);
         $("tuneExportBtn").addEventListener("click", function () { window.open(TUNE_SPOTIFY_TO_YT, "_blank", "noopener,noreferrer"); });
         $("soundiizExportBtn").addEventListener("click", function () { window.open(SOUNDIIZ_URL, "_blank", "noopener,noreferrer"); });
         $("logoutBtn").addEventListener("click", logout);
@@ -2793,6 +2990,7 @@
         updateGoogleAuthUI();
 
         wireEvents();
+        applyFreeModeUI();
 
         var params = new URLSearchParams(window.location.search);
         var errorParam = params.get("error");

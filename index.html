@@ -94,6 +94,7 @@
         <nav class="tabs" aria-label="Sections">
             <button class="tab active" type="button" data-tab="playlists">Playlists</button>
             <button class="tab" type="button" data-tab="import">Import from YouTube</button>
+            <button class="tab" type="button" data-tab="list" id="listTabBtn">Song list</button>
             <button class="tab" type="button" data-tab="export">Export to YouTube</button>
         </nav>
 
@@ -254,6 +255,37 @@
                         <li><strong>Soundiiz (plain text):</strong> copy the song list, open Soundiiz, log in, go to Import → From Plain Text, paste the list, then choose Spotify. Free: up to 200 songs per transfer.</li>
                         <li>These buttons open other websites. They have their own rules and privacy policies. SpotiMover does not run them.</li>
                     </ol>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- ---------- SONG LIST TAB ---------- -->
+        <div id="tab-list" class="tab-panel hidden">
+
+            <div class="card">
+                <h2>Build a song list</h2>
+                <p class="note">
+                    Paste one song per line, or upload a .txt file. Use <strong>Artist - Song</strong>.
+                    Lines are kept in order; duplicate lines are removed.
+                </p>
+                <div class="field">
+                    <label for="listTextInput">Song list</label>
+                    <textarea id="listTextInput" rows="8" placeholder="Daft Punk - Get Lucky&#10;Queen - Bohemian Rhapsody"></textarea>
+                </div>
+                <div class="field">
+                    <label for="listFileInput">Or upload a .txt file</label>
+                    <input type="file" id="listFileInput" accept=".txt,.csv,text/plain,text/csv">
+                </div>
+                <div class="actions-row">
+                    <button id="loadListBtn" class="primary" type="button">Load list</button>
+                    <button id="copyListBtn" class="secondary hidden" type="button">Copy list for Soundiiz</button>
+                    <button id="downloadSongListBtn" class="ghost hidden" type="button">Download list (.txt)</button>
+                </div>
+                <div id="listRows"></div>
+                <div id="listReport"></div>
+                <div id="listStatus" class="status" role="status">
+                    Paste song lines to load the list.
                 </div>
             </div>
 

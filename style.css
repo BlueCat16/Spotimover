@@ -231,7 +231,8 @@ input[type="text"],
 input[type="password"],
 input[type="search"],
 input:not([type]),
-select {
+select,
+textarea {
     width: 100%;
     padding: 13px 14px;
     border-radius: 12px;
@@ -241,6 +242,17 @@ select {
     color: var(--text);
     border: 1px solid var(--border-2);
     outline: none;
+}
+
+input[type="file"] {
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 12px;
+    font-size: 14px;
+    font-family: inherit;
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border-2);
 }
 
 input:focus-visible,
